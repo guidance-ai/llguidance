@@ -522,7 +522,9 @@ impl<'a> BacktrackingRecognizer<'a> {
         for branch in &mut self.branches {
             branch.pending_step = branch.active.then(|| {
                 let current = branch.state.lexer_state().lexer_state;
-                shared.lexer_mut().advance(current, byte, false, &self.owner.cancellation)
+                shared
+                    .lexer_mut()
+                    .advance(current, byte, false, &self.owner.cancellation)
             });
         }
     }
@@ -550,7 +552,10 @@ impl<'a> BacktrackingRecognizer<'a> {
 
             let replaced = self.branches.split_off(idx + 1);
             let current = state.lexer_state().lexer_state;
-            let step = self.shared.lexer_mut().advance(current, byte, false, &self.owner.cancellation);
+            let step =
+                self.shared
+                    .lexer_mut()
+                    .advance(current, byte, false, &self.owner.cancellation);
             self.branches.push(TrieBranch {
                 state,
                 active: true,
@@ -760,7 +765,11 @@ pub(super) fn forced_byte(state: &mut ParserState) -> Option<u8> {
     }
     let mut recognizer = BacktrackingRecognizer::new(state);
     if recognizer.branches.iter().any(|branch| {
-        !recognizer.shared.lexer().dfa.allows_forcing(branch.state.lexer_state().lexer_state)
+        !recognizer
+            .shared
+            .lexer()
+            .dfa
+            .allows_forcing(branch.state.lexer_state().lexer_state)
     }) {
         return None;
     }
@@ -770,7 +779,11 @@ pub(super) fn forced_byte(state: &mut ParserState) -> Option<u8> {
         allowed.next().filter(|_| allowed.next().is_none())
     };
     recognizer.trie_finished();
-    if recognizer.owner.is_cancelled() { None } else { forced }
+    if recognizer.owner.is_cancelled() {
+        None
+    } else {
+        forced
+    }
 }
 
 #[inline(never)]

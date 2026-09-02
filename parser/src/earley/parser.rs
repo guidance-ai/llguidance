@@ -866,7 +866,8 @@ impl ParserState {
         }
 
         // Only complete masks for a single parser state can enter the cache.
-        if start.is_empty() && !self.is_cancelled() && self.shared_box.lexer_backtracking.is_none() {
+        if start.is_empty() && !self.is_cancelled() && self.shared_box.lexer_backtracking.is_none()
+        {
             let curr_state = self.lexer_state();
             self.bias_cache = Some(BiasCache {
                 lexer_state: curr_state.lexer_state,
