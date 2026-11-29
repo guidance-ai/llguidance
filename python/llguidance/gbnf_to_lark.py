@@ -98,6 +98,10 @@ class RepetitionNode(ASTNode):
     def children(self) -> List[ASTNode]:
         return [self.node]
 
+    def is_atomic(self) -> bool:
+        # Lark does not allow stacking repetition operators ("a"{2,2}*)
+        return False
+
     def simplify(self) -> ASTNode:
         self.node = self.node.simplify()
         return self
