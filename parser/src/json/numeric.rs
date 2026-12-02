@@ -116,6 +116,11 @@ fn json_int(num: &NumberSchema) -> Result<RegexAst> {
         format!("Failed to generate regex for integer range: min={minimum:?}, max={maximum:?}")
     })?;
     let mut ast = RegexAst::Regex(rx);
+    // -0 is another spelling of zero, even when the range has no negative values.
+    // Add it here rather than in rx_int_range, which also builds digit fragments.
+    if minimum.is_none_or(|min| min <= 0) && maximum.is_none_or(|max| max >= 0) {
+        ast = RegexAst::Or(vec![ast, RegexAst::Literal("-0".to_string())]);
+    }
     if let Some(d) = num.multiple_of.as_ref() {
         ast = RegexAst::And(vec![ast, signed_multiple_of_ast(d.coef, d.exp)]);
     }
