@@ -2830,13 +2830,13 @@
     },
     "vocabulary": {
       "ignore unrecognized optional vocabulary": {
-        "number value": "compile_error_valid",
-        "string value": "compile_error_valid"
+        "number value": "pass",
+        "string value": "pass"
       },
       "schema that uses custom metaschema with with no validation vocabulary": {
-        "applicator vocabulary still works": "compile_error_valid",
-        "no validation: invalid number, but it still validates": "compile_error_valid",
-        "no validation: valid number": "compile_error_valid"
+        "applicator vocabulary still works": "pass",
+        "no validation: invalid number, but it still validates": "false_negative",
+        "no validation: valid number": "pass"
       }
     }
   }
