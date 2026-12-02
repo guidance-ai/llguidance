@@ -51,7 +51,7 @@ pub(crate) const IMPLEMENTED: [&str; 27] = [
 // Keywords that are used for metadata or annotations, not directly driving validation.
 // Note that some keywords like $id and $schema affect the behavior of other keywords, but
 // they can safely be ignored if other keywords aren't present
-pub(crate) const META_AND_ANNOTATIONS: [&str; 15] = [
+pub(crate) const META_AND_ANNOTATIONS: [&str; 16] = [
     "$anchor",
     "$defs",
     "definitions",
@@ -67,6 +67,7 @@ pub(crate) const META_AND_ANNOTATIONS: [&str; 15] = [
     "examples",
     "contentMediaType",
     "contentEncoding",
+    "contentSchema",
 ];
 
 fn limited_str(node: &Value) -> String {
