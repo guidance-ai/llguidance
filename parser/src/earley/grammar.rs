@@ -423,6 +423,53 @@ impl Grammar {
         self.num_symbols() < 200
     }
 
+    /// Conservatively identify symbols that may derive a finite terminal
+    /// sequence. No productions is NOT epsilon. This worklist deliberately
+    /// assumes every lexeme has an instance and every parameter condition may
+    /// hold: false entries prove empty language, while true entries do not
+    /// claim regex satisfiability or parameter reachability.
+    pub(crate) fn possibly_productive_symbols(&self) -> Vec<bool> {
+        let mut productive = vec![false; self.symbols.len()];
+        let mut uses: Vec<Vec<usize>> = vec![Vec::new(); self.symbols.len()];
+        let mut remaining = Vec::new();
+        let mut owners = Vec::new();
+        let mut queue = std::collections::VecDeque::new();
+        for symbol in &self.symbols {
+            let owner = symbol.idx.as_usize();
+            if symbol.lexeme.is_some() && !productive[owner] {
+                productive[owner] = true;
+                queue.push_back(owner);
+            }
+            for rule in &symbol.rules {
+                let index = remaining.len();
+                remaining.push(rule.rhs.len());
+                owners.push(owner);
+                if rule.rhs.is_empty() && !productive[owner] {
+                    productive[owner] = true;
+                    queue.push_back(owner);
+                }
+                for (child, _) in &rule.rhs {
+                    // Repeated occurrences are intentionally retained. One
+                    // productive child satisfies every occurrence of it.
+                    uses[child.as_usize()].push(index);
+                }
+            }
+        }
+        while let Some(symbol) = queue.pop_front() {
+            for &rule in &uses[symbol] {
+                remaining[rule] -= 1;
+                if remaining[rule] == 0 {
+                    let owner = owners[rule];
+                    if !productive[owner] {
+                        productive[owner] = true;
+                        queue.push_back(owner);
+                    }
+                }
+            }
+        }
+        productive
+    }
+
     pub fn num_symbols(&self) -> usize {
         self.symbols.len()
     }

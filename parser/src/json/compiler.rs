@@ -121,27 +121,44 @@ impl JsonCompileOptions {
     pub fn json_to_llg_with_overrides(
         &self,
         builder: GrammarBuilder,
-        mut schema: Value,
+        schema: Value,
     ) -> Result<GrammarResult> {
+        self.json_to_llg_with_overrides_mode(builder, schema, false)
+            .map(|(grammar, _)| grammar)
+    }
+
+    pub(crate) fn json_to_llg_with_overrides_mode(
+        &self,
+        builder: GrammarBuilder,
+        mut schema: Value,
+        allow_empty_root: bool,
+    ) -> Result<(GrammarResult, bool)> {
         if let Some(x_guidance) = schema.get("x-guidance") {
             let opts: Self = serde_json::from_value(x_guidance.clone())?;
-            // TODO: figure out why not removing this still causes problems in maskbench
             schema.as_object_mut().unwrap().remove("x-guidance");
-            opts.json_to_llg(builder, schema)
+            opts.json_to_llg_mode(builder, schema, allow_empty_root)
         } else {
-            self.json_to_llg(builder, schema)
+            self.json_to_llg_mode(builder, schema, allow_empty_root)
         }
     }
 
     pub fn json_to_llg(&self, builder: GrammarBuilder, schema: Value) -> Result<GrammarResult> {
-        let compiler = Compiler::new(self.clone(), builder);
+        self.json_to_llg_mode(builder, schema, false)
+            .map(|(grammar, _)| grammar)
+    }
+
+    fn json_to_llg_mode(
+        &self,
+        builder: GrammarBuilder,
+        schema: Value,
+        allow_empty_root: bool,
+    ) -> Result<(GrammarResult, bool)> {
         #[cfg(feature = "jsonschema_validation")]
         {
             use crate::json_validation::validate_schema;
             validate_schema(&schema)?;
         }
-
-        compiler.execute(schema)
+        Compiler::new(self.clone(), builder).execute_mode(schema, allow_empty_root)
     }
 
     pub fn json_to_llg_no_validate(
@@ -178,7 +195,15 @@ impl Compiler {
         }
     }
 
-    pub fn execute(mut self, schema: Value) -> Result<GrammarResult> {
+    pub fn execute(self, schema: Value) -> Result<GrammarResult> {
+        self.execute_mode(schema, false).map(|(grammar, _)| grammar)
+    }
+
+    fn execute_mode(
+        mut self,
+        schema: Value,
+        allow_empty_root: bool,
+    ) -> Result<(GrammarResult, bool)> {
         let skip = if let Some(pattern) = &self.options.whitespace_pattern {
             RegexAst::Regex(pattern.clone())
         } else if self.options.whitespace_flexible {
@@ -190,69 +215,109 @@ impl Compiler {
             .builder
             .add_grammar_with_skip(LLGuidanceOptions::default(), SkipSpec::once(skip))?;
 
-        let built = build_schema(schema, &self.options)?;
-        self.pattern_cache = built.pattern_cache;
+        let root_result = (|| -> Result<NodeRef> {
+            let built = build_schema(schema, &self.options)?;
+            self.pattern_cache = built.pattern_cache;
 
-        for w in built.warnings {
-            self.builder.add_warning(w);
-        }
-
-        if let Some(bounds) = self.options.root_object_key_policy {
-            if bounds.min > bounds.max {
-                bail!("root object key byte bounds require min <= max");
+            for w in built.warnings {
+                self.builder.add_warning(w);
             }
-        }
 
-        if self.options.root_object_key_policy.is_some() {
-            // Classify the original normalized schema with the original compiler
-            // before applying a spelling policy. Reuse this builder's actual
-            // options, URI resolution, caches and remaining resource limits.
-            // No schema is reparsed/retrieved and no byte-token parser is built.
-            let _ = self.gen_json(&built.schema)?;
-            self.complete_definitions(&built.definitions)?;
-            self.builder.check_limits()?;
-        }
-
-        let root_result = if let Some(bounds) = self.options.root_object_key_policy {
-            let root = self.gen_json_root(
-                &built.schema,
-                &built.definitions,
-                bounds,
-                &mut HashMap::default(),
-                0,
-            );
-            // A policy error must not hide unsupported or invalid values in
-            // referenced definitions that the original compiler still owns.
-            match root {
-                Err(error) if !error.is::<RootObjectKeyPolicyError>() => return Err(error),
-                result => result,
+            if let Some(bounds) = self.options.root_object_key_policy {
+                if bounds.min > bounds.max {
+                    bail!("root object key byte bounds require min <= max");
+                }
             }
-        } else {
-            // Preserve the default compiler's original immediate error order.
-            Ok(self.gen_json(&built.schema)?)
+
+            if self.options.root_object_key_policy.is_some() {
+                // Classify the original normalized schema with the original compiler
+                // before applying a spelling policy. Reuse this builder's actual
+                // options, URI resolution, caches and remaining resource limits.
+                // No schema is reparsed/retrieved and no byte-token parser is built.
+                let _ = self.gen_json(&built.schema)?;
+                self.complete_definitions(&built.definitions, allow_empty_root)?;
+                self.builder.check_limits()?;
+            }
+
+            let root_result = if let Some(bounds) = self.options.root_object_key_policy {
+                let root = self.gen_json_root(
+                    &built.schema,
+                    &built.definitions,
+                    bounds,
+                    &mut HashMap::default(),
+                    0,
+                );
+                // A policy error must not hide unsupported or invalid values in
+                // referenced definitions that the original compiler still owns.
+                match root {
+                    Err(error) if !error.is::<RootObjectKeyPolicyError>() => return Err(error),
+                    result => result,
+                }
+            } else {
+                // Preserve the default compiler's original immediate error order.
+                Ok(self.gen_json(&built.schema)?)
+            };
+
+            self.complete_definitions(&built.definitions, allow_empty_root)?;
+
+            if self.options.root_object_key_policy.is_some() {
+                self.builder.check_limits()?;
+            }
+            root_result
+        })();
+        let (root, no_instances) = match root_result {
+            Ok(root) => (root, false),
+            Err(error)
+                if allow_empty_root
+                    && !error.is::<RootObjectKeyPolicyError>()
+                    && error.is::<UnsatisfiableSchemaError>() =>
+            {
+                // Retain all work and symbols already charged to this SAME builder.
+                // An empty selection has no productions: it accepts neither bytes
+                // nor epsilon, and cannot act as a dummy admitted JSON value.
+                self.builder.check_limits()?;
+                (self.builder.select(&[]), true)
+            }
+            Err(error) => return Err(error),
         };
-
-        if let Ok(root) = &root_result {
-            self.builder.set_start_node(*root);
-        }
-        self.complete_definitions(&built.definitions)?;
-
-        if self.options.root_object_key_policy.is_some() {
+        // Publish a root only after all fallible definition work succeeds. In
+        // particular, an unsatisfiable definition must not leave a productive
+        // root alternative installed before the empty-language replacement.
+        self.builder.set_start_node(root);
+        if allow_empty_root {
             self.builder.check_limits()?;
         }
-        let _ = root_result?;
-        Ok(self.builder.finalize(id))
+        Ok((self.builder.finalize(id), no_instances))
     }
 
-    fn complete_definitions(&mut self, definitions: &HashMap<String, Schema>) -> Result<()> {
+    fn complete_definitions(
+        &mut self,
+        definitions: &HashMap<String, Schema>,
+        allow_empty_definitions: bool,
+    ) -> Result<()> {
         while let Some((path, pl)) = self.pending_definitions.pop() {
             let schema = definitions
                 .get(&path)
                 .ok_or_else(|| anyhow!("Definition not found: {}", path))?;
-            let compiled = self.gen_json(schema).map_err(|e| {
-                let top_level = anyhow!("{e}\n  while processing {path}");
-                e.context(top_level)
-            })?;
+            let compiled = match self.gen_json(schema) {
+                Ok(node) => node,
+                Err(error)
+                    if allow_empty_definitions
+                        && !error.is::<RootObjectKeyPolicyError>()
+                        && error.is::<UnsatisfiableSchemaError>() =>
+                {
+                    // A referenced empty language is not necessarily an empty
+                    // ROOT: an optional property/array item can omit it. Keep
+                    // this actual placeholder empty, then inspect the linked
+                    // root's finite productions after all definitions finish.
+                    self.builder.check_limits()?;
+                    self.builder.select(&[])
+                }
+                Err(error) => {
+                    let top_level = anyhow!("{error}\n  while processing {path}");
+                    return Err(error.context(top_level));
+                }
+            };
             self.builder.set_placeholder(pl, compiled);
         }
         Ok(())
