@@ -649,6 +649,90 @@ impl TokTrie {
         tokens
     }
 
+    /// Like [`greedy_tokenize`](Self::greedy_tokenize), but only matches non-special
+    /// tokens and verifies that every byte of `bytes` is covered.
+    ///
+    /// First tries greedy longest-match. If greedy gets stuck in an incomplete
+    /// vocabulary (e.g., vocab `{a, ab, bc}` on `"abc"`), falls back to a
+    /// shortest-path DP search over the trie (for slices up to 4096 bytes).
+    /// Returns `None` if no exact tokenization is found.
+    pub fn tokenize_exact(&self, bytes: &[u8]) -> Option<Vec<TokenId>> {
+        let mut tokens = Vec::new();
+        let mut i = 0;
+        let mut greedy_ok = true;
+        while i < bytes.len() {
+            if bytes[i] == Self::SPECIAL_TOKEN_MARKER {
+                greedy_ok = false;
+                break;
+            }
+            let mut node = self.root();
+            let mut last_tok = None;
+            let mut last_idx = i;
+            #[allow(clippy::needless_range_loop)]
+            for j in i..bytes.len() {
+                if let Some(child) = self.child_at_byte(node, bytes[j]) {
+                    node = child;
+                    if let Some(tok) = node.token_id() {
+                        last_tok = Some(tok);
+                        last_idx = j;
+                    }
+                } else {
+                    break;
+                }
+            }
+            if let Some(t) = last_tok {
+                tokens.push(t);
+                i = last_idx + 1;
+            } else {
+                greedy_ok = false;
+                break;
+            }
+        }
+        if greedy_ok {
+            return Some(tokens);
+        }
+
+        const MAX_DP_BYTES: usize = 4096;
+        let n = bytes.len();
+        if n > MAX_DP_BYTES {
+            return None;
+        }
+        let mut prev: Vec<Option<(usize, usize, TokenId)>> = vec![None; n + 1];
+        prev[0] = Some((0, 0, 0));
+        for start in 0..n {
+            let Some((cost, _, _)) = prev[start] else {
+                continue;
+            };
+            if bytes[start] == Self::SPECIAL_TOKEN_MARKER {
+                continue;
+            }
+            let next_cost = cost + 1;
+            let mut node = self.root();
+            for (j, &b) in bytes[start..].iter().enumerate() {
+                let Some(child) = self.child_at_byte(node, b) else {
+                    break;
+                };
+                node = child;
+                if let Some(tok) = node.token_id() {
+                    let end = start + j + 1;
+                    if prev[end].is_none_or(|(c, _, _)| next_cost < c) {
+                        prev[end] = Some((next_cost, start, tok));
+                    }
+                }
+            }
+        }
+        prev[n]?;
+        let mut dp_tokens = Vec::new();
+        let mut cur = n;
+        while cur > 0 {
+            let (_, start, tok) = prev[cur].unwrap();
+            dp_tokens.push(tok);
+            cur = start;
+        }
+        dp_tokens.reverse();
+        Some(dp_tokens)
+    }
+
     /// Tokenize a string, interpreting `<name>` as special tokens.
     pub fn tokenize_with_special<F>(&self, s: &str, str_tokenize: F) -> Vec<TokenId>
     where
