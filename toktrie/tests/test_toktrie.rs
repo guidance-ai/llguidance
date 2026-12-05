@@ -352,3 +352,151 @@ fn test_sorted_tokens() {
     // "bat"(10) comes after "band"(12) because 't' > 'n' in byte order.
     // "cat"(15) comes after "card"(17) because 't' > 'r' in byte order.
 }
+
+type TokenizeCallback = Box<dyn Fn(&[u8]) -> Vec<TokenId> + Send + Sync>;
+
+struct CallbackEnv {
+    trie: toktrie::TokTrie,
+    cb: TokenizeCallback,
+}
+
+impl toktrie::TokenizerEnv for CallbackEnv {
+    fn tok_trie(&self) -> &toktrie::TokTrie {
+        &self.trie
+    }
+
+    fn tokenize_bytes(&self, s: &[u8]) -> Vec<TokenId> {
+        (self.cb)(s)
+    }
+}
+
+#[test]
+fn test_tokenize_exact() {
+    let words: Vec<Vec<u8>> = vec![
+        b"a".to_vec(),         // 0
+        b"ab".to_vec(),        // 1
+        b"bc".to_vec(),        // 2
+        b"\xff<eos>".to_vec(), // 3
+    ];
+    let trie = toktrie::TokTrie::from(&toktrie::TokRxInfo::new(words.len() as u32, 3), &words);
+
+    // Greedy picks "ab" and gets stuck at 'c', but DP finds "a" + "bc".
+    assert_eq!(trie.greedy_tokenize(b"abc"), vec![1]);
+    assert_eq!(trie.tokenize_exact(b"abc"), Some(vec![0, 2]));
+
+    // Unencodable bytes return None rather than silently skipping bytes.
+    assert_eq!(trie.tokenize_exact(b"abd"), None);
+
+    // Never matches 0xFF-prefixed special tokens.
+    assert_eq!(trie.tokenize_exact(b"\xff<eos>"), None);
+
+    // Even when the callback matches a prefix ("ab") that leaves an unencodable
+    // tail ("c"), tokenize_bytes_marker_exact retries the full slice and finds
+    // the exact encoding ("a" + "bc").
+    let env = CallbackEnv {
+        trie: trie.clone(),
+        cb: Box::new(|_| vec![1]),
+    };
+    let (toks, fixed, covered) = toktrie::TokenizerEnv::tokenize_bytes_marker_exact(&env, b"abc");
+    assert_eq!((toks, fixed, covered), (vec![0, 2], 0, 3));
+}
+
+#[test]
+fn test_tokenize_bytes_marker_exact_rejects_empty_and_out_of_range() {
+    let words: Vec<Vec<u8>> = vec![
+        b"".to_vec(),          // 0: empty entry
+        b"a".to_vec(),         // 1
+        b"\xff<eos>".to_vec(), // 2
+    ];
+    let trie = toktrie::TokTrie::from(&toktrie::TokRxInfo::new(words.len() as u32, 2), &words);
+
+    // Callback returns empty token ID 0 for "a".
+    let env_empty = CallbackEnv {
+        trie: trie.clone(),
+        cb: Box::new(|_| vec![0]),
+    };
+    let (toks, fixed, covered) =
+        toktrie::TokenizerEnv::tokenize_bytes_marker_exact(&env_empty, b"a");
+    assert_eq!((toks, fixed, covered), (vec![1], 0, 1));
+    assert_eq!(trie.decode_raw(&[1]), b"a");
+
+    // Callback prepends empty ID 0 and an out-of-range ID before valid ID 1.
+    let env_oob = CallbackEnv {
+        trie: trie.clone(),
+        cb: Box::new(|_| vec![0, 999, 1]),
+    };
+    let (toks, fixed, covered) = toktrie::TokenizerEnv::tokenize_bytes_marker_exact(&env_oob, b"a");
+    assert_eq!((toks, fixed, covered), (vec![1], 0, 1));
+
+    // When the byte isn't in the vocab at all, empty ID 0 is still rejected and
+    // the byte remains uncovered.
+    let (toks, fixed, covered) =
+        toktrie::TokenizerEnv::tokenize_bytes_marker_exact(&env_empty, b"z");
+    assert_eq!((toks, fixed, covered), (vec![], 0, 0));
+}
+
+#[test]
+fn test_tokenize_bytes_marker_exact_preserves_matching_suffix() {
+    let mut words: Vec<Vec<u8>> = (0..=255u8).map(|b| vec![b]).collect();
+    let sp_test = words.len() as TokenId;
+    words.push(b" Test".to_vec());
+    let tok_a = words.len() as TokenId;
+    words.push(b" a".to_vec());
+    let tok_p = words.len() as TokenId;
+    words.push(b" p".to_vec());
+    let tok_enc = words.len() as TokenId;
+    words.push(b"enc".to_vec());
+    let tok_il = words.len() as TokenId;
+    words.push(b"il".to_vec());
+    let tok_pen = words.len() as TokenId;
+    words.push(b" pen".to_vec());
+    let tok_cil = words.len() as TokenId;
+    words.push(b"cil".to_vec());
+    let tok_dot = b'.' as TokenId;
+    let eos = words.len() as TokenId;
+    words.push(b"\xff<eos>".to_vec());
+
+    let trie = toktrie::TokTrie::from(&toktrie::TokRxInfo::new(words.len() as u32, eos), &words);
+    // Sanity check: greedy tokenization of " pencil." would pick " pen", "cil", ".".
+    assert_eq!(
+        trie.greedy_tokenize(b" pencil."),
+        vec![tok_pen, tok_cil, tok_dot]
+    );
+
+    let env = CallbackEnv {
+        trie: trie.clone(),
+        cb: Box::new(move |_| vec![sp_test, tok_a, tok_p, tok_enc, tok_il, tok_dot]),
+    };
+
+    let input = "▁Test a pencil.".as_bytes();
+    let (toks, fixed, covered) = toktrie::TokenizerEnv::tokenize_bytes_marker_exact(&env, input);
+    assert_eq!(fixed, 0);
+    assert_eq!(covered, input.len());
+    assert_eq!(trie.decode_raw(&toks), input);
+    // Trailing tokens after the mismatched "▁Test" span are preserved verbatim.
+    assert!(toks.ends_with(&[tok_a, tok_p, tok_enc, tok_il, tok_dot]));
+}
+
+#[test]
+fn test_tokenize_bytes_marker_preserves_implicit_specials_while_exact_repairs() {
+    let mut words: Vec<Vec<u8>> = (0..=255u8).map(|b| vec![b]).collect();
+    let eos = words.len() as TokenId;
+    words.push(b"\xff<eos>".to_vec());
+    let trie = toktrie::TokTrie::from(&toktrie::TokRxInfo::new(words.len() as u32, eos), &words);
+
+    let env = CallbackEnv {
+        trie: trie.clone(),
+        cb: Box::new(move |s| if s == b"<eos>" { vec![eos] } else { Vec::new() }),
+    };
+
+    // tokenize_bytes_marker keeps existing behavior (used by tokenize_partial).
+    let (toks, fixed) = toktrie::TokenizerEnv::tokenize_bytes_marker(&env, b"<eos>");
+    assert_eq!((toks, fixed), (vec![eos], 1));
+
+    // tokenize_bytes_marker_exact decomposes plain "<eos>" into ordinary tokens.
+    let (toks, fixed, covered) = toktrie::TokenizerEnv::tokenize_bytes_marker_exact(&env, b"<eos>");
+    assert_eq!(fixed, 0);
+    assert_eq!(covered, 5);
+    assert!(!toks.contains(&eos));
+    assert_eq!(trie.decode_raw(&toks), b"<eos>");
+}

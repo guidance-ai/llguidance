@@ -2,8 +2,10 @@ use lazy_static::lazy_static;
 use llguidance::{
     api::TopLevelGrammar,
     earley::SlicedBiasComputer,
-    toktrie::{ApproximateTokEnv, InferenceCapabilities, TokEnv, TokenizerEnv},
-    Matcher, ParserFactory, TokenParser,
+    toktrie::{
+        ApproximateTokEnv, InferenceCapabilities, TokEnv, TokRxInfo, TokTrie, TokenId, TokenizerEnv,
+    },
+    CommitResult, Constraint, Matcher, ParserFactory, TokenParser,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -436,4 +438,269 @@ fn test_multi_eos_validate_tokens() {
         1,
         "extra EOS must also be accepted by validate_tokens"
     );
+}
+
+type CustomTokenizeCallback = Box<dyn Fn(&TokTrie, &[u8]) -> Vec<TokenId> + Send + Sync>;
+
+struct CustomCallbackEnv {
+    trie: TokTrie,
+    cb: CustomTokenizeCallback,
+}
+
+impl TokenizerEnv for CustomCallbackEnv {
+    fn tok_trie(&self) -> &TokTrie {
+        &self.trie
+    }
+
+    fn tokenize_bytes(&self, s: &[u8]) -> Vec<TokenId> {
+        (self.cb)(&self.trie, s)
+    }
+}
+
+fn run_constraint_to_completion(mut constraint: Constraint, prompt: Vec<TokenId>) -> Vec<TokenId> {
+    let mut emitted = constraint.process_prompt(prompt);
+    while !constraint.has_pending_stop() {
+        let mask = constraint.compute_mask().unwrap();
+        if mask.is_stop() {
+            break;
+        }
+        let tok = mask
+            .sample_mask
+            .as_ref()
+            .unwrap()
+            .first_bit_set()
+            .expect("expected at least one allowed token") as TokenId;
+        let CommitResult { stop, .. } = constraint.commit_token(Some(tok)).unwrap();
+        emitted.push(tok);
+        if stop {
+            break;
+        }
+    }
+    emitted
+}
+
+#[test]
+fn test_process_prompt_exact_fallback_and_uncovered_pending() {
+    // Case 1: Vocab has {a, ab, bc, " abc", \xff<eos>} (no "c").
+    // Greedy fallback picks "ab" and skips "c", while exact DP finds "a" + "bc".
+    let words: Vec<Vec<u8>> = vec![
+        b"a".to_vec(),         // 0
+        b"ab".to_vec(),        // 1
+        b"bc".to_vec(),        // 2
+        b" abc".to_vec(),      // 3 (SentencePiece-style leading space)
+        b"\xff<eos>".to_vec(), // 4
+    ];
+    let trie = TokTrie::from(&TokRxInfo::new(words.len() as u32, 4), &words);
+    let env: TokEnv = Arc::new(CustomCallbackEnv {
+        trie: trie.clone(),
+        cb: Box::new(|_, s| if s == b"abc" { vec![3] } else { vec![] }),
+    });
+    let factory = ParserFactory::new_simple(&env).unwrap();
+    let grm = TopLevelGrammar::from_regex("abc");
+    let constraint = Constraint::new(factory.create_parser(grm).unwrap());
+    let emitted = run_constraint_to_completion(constraint, vec![]);
+    assert_eq!(emitted, vec![0, 2]);
+    assert_eq!(trie.decode(&emitted), b"abc");
+
+    // Case 2: Vocab has {a, ab, " abc", \xff<eos>} (neither "bc" nor "c" exists).
+    // No exact ordinary encoding of "abc" exists, so process_prompt([]) must keep
+    // "abc" pending rather than emitting "ab" and falsely reporting completion.
+    let words_incomplete: Vec<Vec<u8>> = vec![
+        b"a".to_vec(),         // 0
+        b"ab".to_vec(),        // 1
+        b" abc".to_vec(),      // 2
+        b"\xff<eos>".to_vec(), // 3
+    ];
+    let trie_inc = TokTrie::from(
+        &TokRxInfo::new(words_incomplete.len() as u32, 3),
+        &words_incomplete,
+    );
+    let env_inc: TokEnv = Arc::new(CustomCallbackEnv {
+        trie: trie_inc.clone(),
+        cb: Box::new(|_, s| if s == b"abc" { vec![2] } else { vec![] }),
+    });
+    let factory_inc = ParserFactory::new_simple(&env_inc).unwrap();
+    let grm_inc = TopLevelGrammar::from_regex("abc");
+    let mut constraint_inc = Constraint::new(factory_inc.create_parser(grm_inc).unwrap());
+    let res_prompt = constraint_inc.process_prompt(vec![]);
+    assert!(
+        res_prompt.is_empty(),
+        "uncovered literal must not be partially emitted into prompt"
+    );
+    assert!(
+        !constraint_inc.has_pending_stop(),
+        "parser must not report completion when literal bytes remain uncovered"
+    );
+    let mask = constraint_inc.compute_mask().unwrap();
+    assert!(!mask.is_stop());
+    let allowed = mask.sample_mask.as_ref().unwrap();
+    assert!(allowed.is_allowed(0));
+    assert!(allowed.is_allowed(1));
+    // Committing "ab" leaves "c" uncovered, which must stop with NoExtensionBias
+    // rather than accepting.
+    constraint_inc.commit_token(Some(1)).unwrap();
+    assert!(!constraint_inc.has_pending_stop());
+    let mask_after_ab = constraint_inc.compute_mask().unwrap();
+    assert!(mask_after_ab.is_stop());
+    assert_eq!(
+        constraint_inc.parser.stop_reason(),
+        llguidance::api::StopReason::NoExtensionBias
+    );
+}
+
+#[test]
+fn test_ff_tokens_literal_special_normalization_and_empty_ids() {
+    // 1. Literal special token spelling ("Test<eos>Test") + SentencePiece "▁Test" mismatch.
+    let mut words: Vec<Vec<u8>> = (0..=255u8).map(|b| vec![b]).collect();
+    let tok_test = words.len() as TokenId;
+    words.push(b"Test".to_vec());
+    let tok_sp_test = words.len() as TokenId;
+    words.push(b" Test".to_vec());
+    let eos_id = words.len() as TokenId;
+    words.push(b"\xff<eos>".to_vec());
+
+    let trie = TokTrie::from(&TokRxInfo::new(words.len() as u32, eos_id), &words);
+    let env: TokEnv = Arc::new(CustomCallbackEnv {
+        trie: trie.clone(),
+        cb: Box::new(move |t, s| {
+            if let Some(pos) = s.windows(5).position(|w| w == b"<eos>") {
+                let mut out = t.greedy_tokenize(&s[..pos]);
+                out.push(eos_id);
+                out.extend(t.greedy_tokenize(&s[pos + 5..]));
+                out
+            } else if s == "Test▁Test".as_bytes() {
+                vec![tok_test, tok_sp_test]
+            } else {
+                t.greedy_tokenize(s)
+            }
+        }),
+    });
+    let factory = ParserFactory::new_simple(&env).unwrap();
+
+    for literal in ["Test<eos>Test", "Test▁Test"] {
+        let grm = TopLevelGrammar::from_regex(literal);
+        let mut constraint = Constraint::new(factory.create_parser(grm).unwrap());
+        constraint.start_without_prompt();
+        let mut emitted = Vec::new();
+        while !constraint.has_pending_stop() {
+            let mask = constraint.compute_mask().unwrap();
+            if mask.is_stop() {
+                break;
+            }
+            let tok = mask.sample_mask.as_ref().unwrap().first_bit_set().unwrap() as TokenId;
+            let CommitResult { stop, .. } = constraint.commit_token(Some(tok)).unwrap();
+            emitted.push(tok);
+            if stop {
+                break;
+            }
+        }
+        assert!(constraint.parser.error_message().is_none());
+        assert!(!emitted.contains(&eos_id));
+        assert_eq!(trie.decode(&emitted), literal.as_bytes());
+    }
+
+    // 2. Empty trie entry (ID 0) returned by callback is rejected rather than emitted.
+    let empty_words: Vec<Vec<u8>> = vec![
+        b"".to_vec(),          // 0: empty
+        b"a".to_vec(),         // 1
+        b"\xff<eos>".to_vec(), // 2
+    ];
+    let empty_trie = TokTrie::from(&TokRxInfo::new(empty_words.len() as u32, 2), &empty_words);
+    let empty_env: TokEnv = Arc::new(CustomCallbackEnv {
+        trie: empty_trie.clone(),
+        cb: Box::new(|_, _| vec![0, 1]),
+    });
+    let empty_factory = ParserFactory::new_simple(&empty_env).unwrap();
+    let grm = TopLevelGrammar::from_regex("a");
+    let constraint = Constraint::new(empty_factory.create_parser(grm).unwrap());
+    let emitted = run_constraint_to_completion(constraint, vec![]);
+    assert_eq!(emitted, vec![1]);
+    assert_eq!(empty_trie.decode_raw(&emitted), b"a");
+}
+
+#[test]
+fn test_phi_normalization_mismatch_preserves_suffix_tokens() {
+    let input = "▁Test a pencil.";
+    let tok_env = PARSER_FACTORY_PHI.tok_env();
+    let trie = tok_env.tok_trie();
+    let cb_tokens = tok_env.tokenize_bytes(input.as_bytes());
+    // Confirm the encoder's canonical tokens for " pencil." survive intact.
+    let pencil_suffix: Vec<TokenId> = cb_tokens
+        .iter()
+        .rev()
+        .take_while(|&&t| !trie.is_special_token(t) && trie.token(t) != b" Test")
+        .copied()
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    assert!(!pencil_suffix.is_empty());
+
+    let grm = TopLevelGrammar::from_regex(&regex_escape_literal(input));
+    let mut parser = PARSER_FACTORY_PHI.create_parser(grm).unwrap();
+    parser.start_without_prompt();
+    let ff = parser.compute_ff_tokens();
+    assert_eq!(trie.decode(&ff), input.as_bytes());
+    // Ensure the test is non-trivial: greedy tokenization of the suffix differs
+    // from the encoder's canonical tokens.
+    assert_ne!(
+        trie.greedy_tokenize(&trie.decode(&pencil_suffix)),
+        pencil_suffix
+    );
+    assert!(
+        ff.ends_with(&pencil_suffix),
+        "expected ff_tokens {:?} ({}) to preserve encoder suffix {:?} ({})",
+        ff,
+        trie.tokens_dbg(&ff),
+        pencil_suffix,
+        trie.tokens_dbg(&pencil_suffix),
+    );
+}
+
+#[test]
+fn test_llama_literal_special_token_grammar_and_marker_compat() {
+    let tok_env = PARSER_FACTORY.tok_env();
+    let trie = tok_env.tok_trie();
+    let eot_id = trie.get_special_token("<|eot_id|>").unwrap();
+
+    // tokenize_bytes_marker retains existing behavior for tokenize_partial.
+    let (marker_toks, marker_fixed) = tok_env.tokenize_bytes_marker(b"<|eot_id|>");
+    assert_eq!(marker_toks, vec![eot_id]);
+    assert_eq!(marker_fixed, 1);
+
+    // Literal grammar bytes containing "<|eot_id|>" decode as ordinary tokens.
+    let literal = "Test<|eot_id|>Test";
+    let grm = TopLevelGrammar::from_regex(&regex_escape_literal(literal));
+    let mut constraint = Constraint::new(PARSER_FACTORY.create_parser(grm).unwrap());
+    constraint.start_without_prompt();
+    let mut emitted = Vec::new();
+    while !constraint.has_pending_stop() {
+        let mask = constraint.compute_mask().unwrap();
+        if mask.is_stop() {
+            break;
+        }
+        let tok = mask.sample_mask.as_ref().unwrap().first_bit_set().unwrap() as TokenId;
+        let CommitResult { stop, .. } = constraint.commit_token(Some(tok)).unwrap();
+        emitted.push(tok);
+        if stop {
+            break;
+        }
+    }
+    assert!(constraint.parser.error_message().is_none());
+    assert!(!emitted.contains(&eot_id));
+    assert_eq!(trie.decode(&emitted), literal.as_bytes());
+}
+
+fn regex_escape_literal(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        if matches!(
+            ch,
+            '\\' | '.' | '+' | '*' | '?' | '(' | ')' | '|' | '[' | ']' | '{' | '}' | '^' | '$'
+        ) {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
 }
