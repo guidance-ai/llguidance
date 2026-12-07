@@ -106,6 +106,20 @@ def test_gbnf_unicode_escapes(spelling: str, expected: str, character_class: boo
     check_grammar(grammar, [expected], ["Z"])
 
 
+@pytest.mark.parametrize(
+    "expression, passing, failing",
+    [
+        ('("a"{2})*', ["aa", "aaaa"], ["FINAL_REJECT:a", "FINAL_REJECT:aaa", "b"]),
+        ('("a"*)? "b"', ["b", "aab"], ["FINAL_REJECT:aa", "c"]),
+        ('("ab"+){2}', ["abab", "ababab"], ["FINAL_REJECT:ab", "ba"]),
+        ('([0-9]{1,3})+ "."', ["1.", "1234."], ["FINAL_REJECT:12", "."]),
+    ],
+)
+def test_gbnf_nested_repetition(expression: str, passing: List[str], failing: List[str]) -> None:
+    grammar = grammar_from("gbnf", f"root ::= {expression}")
+    check_grammar(grammar, passing, failing)
+
+
 def test_json() -> None:
     grm = LLMatcher.grammar_from_json_schema({"type": "object"},
                                              {"whitespace_flexible": False})
