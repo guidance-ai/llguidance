@@ -27,6 +27,36 @@ fn numbers_match_like_json(
 }
 
 #[rstest]
+#[case::unbounded(json!({}), true)]
+#[case::nonnegative(json!({"minimum": 0}), true)]
+#[case::nonpositive(json!({"maximum": 0}), true)]
+#[case::zero_only(json!({"minimum": 0, "maximum": 0}), true)]
+#[case::nonnegative_range(json!({"minimum": 0, "maximum": 10}), true)]
+#[case::straddling_zero(json!({"minimum": -10, "maximum": 10}), true)]
+#[case::fractional_minimum(json!({"minimum": -0.5}), true)]
+#[case::fractional_exclusive_minimum(json!({"exclusiveMinimum": -0.5}), true)]
+#[case::fractional_maximum(json!({"maximum": 0.5}), true)]
+#[case::fractional_exclusive_maximum(json!({"exclusiveMaximum": 0.5}), true)]
+#[case::integer_multiple(json!({"minimum": 0, "multipleOf": 3}), true)]
+#[case::fractional_multiple(json!({"minimum": 0, "multipleOf": 0.5}), true)]
+#[case::positive_minimum(json!({"minimum": 1}), false)]
+#[case::negative_maximum(json!({"maximum": -1}), false)]
+#[case::positive_fractional_minimum(json!({"minimum": 0.5}), false)]
+#[case::negative_fractional_maximum(json!({"maximum": -0.5}), false)]
+#[case::exclusive_minimum(json!({"exclusiveMinimum": 0}), false)]
+#[case::exclusive_maximum(json!({"exclusiveMaximum": 0}), false)]
+fn integer_negative_zero(#[case] mut schema: Value, #[case] zero_in_range: bool) {
+    schema["type"] = json!("integer");
+    for keyword in ["%json", "%regex"] {
+        let grammar = grammar(keyword, &schema);
+        // Keep the spelling intact: serde_json normalizes integer -0 to -0.0.
+        for zero in ["0", "-0"] {
+            llg_test_utils::lark_str_test(&grammar, zero_in_range, zero, true);
+        }
+    }
+}
+
+#[rstest]
 #[case::empty_integer_range(json!({"type": "integer", "minimum": 5, "maximum": 1}), "Unsatisfiable schema")]
 #[case::no_integer_in_range(json!({"type": "integer", "minimum": 1.2, "maximum": 1.8}), "contains no integer values")]
 #[case::multiple_of_too_precise(json!({"type": "number", "multipleOf": 0.12345678912}), "too many digits")]
