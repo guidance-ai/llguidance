@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{bail, Result};
 use referencing::{uri, Registry, Resolver};
 use serde_json::Value;
 use std::{cell::RefCell, rc::Rc};
@@ -10,10 +10,13 @@ const DEFAULT_ROOT_URI: &str = "json-schema:///";
 
 pub use referencing::{Draft, ResourceRef};
 
-fn draft_for(value: &Value) -> Draft {
-    match DEFAULT_DRAFT.detect(value) {
-        Draft::Unknown => DEFAULT_DRAFT,
-        draft => draft,
+fn draft_for(default: Draft, value: &Value) -> Result<Draft> {
+    match default.detect(value) {
+        Draft::Unknown => bail!(
+            "Unknown specification: {}",
+            value["$schema"].as_str().unwrap_or_default()
+        ),
+        draft => Ok(draft),
     }
 }
 
@@ -32,7 +35,7 @@ pub struct Context<'a> {
 
 impl PreContext {
     pub fn new(contents: Value, retriever: Option<RetrieveWrapper>) -> Result<Self> {
-        let draft = draft_for(&contents);
+        let draft = draft_for(DEFAULT_DRAFT, &contents)?;
         let base_uri = draft
             .create_resource_ref(&contents)
             .id()
@@ -80,12 +83,8 @@ impl<'a> Context<'a> {
         })
     }
 
-    pub fn as_resource_ref<'r>(&'a self, contents: &'r Value) -> ResourceRef<'r> {
-        match self.draft.detect(contents) {
-            Draft::Unknown => DEFAULT_DRAFT,
-            draft => draft,
-        }
-        .create_resource_ref(contents)
+    pub fn as_resource_ref<'r>(&'a self, contents: &'r Value) -> Result<ResourceRef<'r>> {
+        Ok(draft_for(self.draft, contents)?.create_resource_ref(contents))
     }
 
     pub fn normalize_ref(&self, reference: &str) -> Result<String> {
@@ -99,7 +98,7 @@ impl<'a> Context<'a> {
 
     pub fn lookup_resource(&'a self, reference: &str) -> Result<ResourceRef<'a>> {
         let resolved = self.resolver.lookup(reference)?;
-        Ok(self.as_resource_ref(resolved.contents()))
+        self.as_resource_ref(resolved.contents())
     }
 }
 
