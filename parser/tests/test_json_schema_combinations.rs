@@ -369,3 +369,70 @@ fn allof_anyof_oneof_combined() {
         json_schema_check(schema, &value, expected_pass);
     }
 }
+
+// Keywords such as additionalProperties depend on sibling keywords in the same
+// schema object. An in-place applicator (anyOf, allOf, oneOf, enum, const, $ref)
+// between them must not hide one from the other.
+
+#[rstest]
+#[case::named_and_pattern(&json!({"x_a": 1}), true)]
+#[case::pattern_only(&json!({"x_b": 2}), true)]
+#[case::pattern_wrong_type(&json!({"x_a": "s"}), false)]
+#[case::additional_key(&json!({"x_a": 1, "y": 1}), false)]
+fn pattern_properties_with_additional_properties_across_applicator(
+    #[case] value: &Value,
+    #[case] expected_pass: bool,
+) {
+    // patternProperties before anyOf, additionalProperties after it
+    let schema = &json!({
+        "type": "object",
+        "patternProperties": {"^x_": {"type": "integer"}},
+        "anyOf": [{"required": ["x_a"]}, {"required": ["x_b"]}],
+        "additionalProperties": false
+    });
+    json_schema_check(schema, value, expected_pass);
+
+    // Alphabetically sorted keys, as emitted by schema generators that sort them
+    let schema = &json!({
+        "additionalProperties": false,
+        "anyOf": [{"minProperties": 1}],
+        "patternProperties": {"^x_": {"type": "integer"}},
+        "type": "object"
+    });
+    json_schema_check(schema, value, expected_pass);
+}
+
+#[rstest]
+#[case::one_item(&json!([1]), true)]
+#[case::extra_item(&json!([1, 2]), false)]
+#[case::wrong_prefix(&json!(["a"]), false)]
+fn additional_items_across_applicator(#[case] value: &Value, #[case] expected_pass: bool) {
+    let schema = &json!({
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalItems": false,
+        "anyOf": [{"minItems": 1}],
+        "items": [{"type": "integer"}]
+    });
+    json_schema_check(schema, value, expected_pass);
+}
+
+#[rstest]
+#[case::at_minimum(&json!(5), false)]
+#[case::above_minimum(&json!(6), true)]
+#[case::at_maximum(&json!(9), false)]
+#[case::below_maximum(&json!(8), true)]
+fn draft4_boolean_exclusive_bounds_across_applicator(
+    #[case] value: &Value,
+    #[case] expected_pass: bool,
+) {
+    let schema = &json!({
+        "$schema": "http://json-schema.org/draft-04/schema#",
+        "type": "integer",
+        "minimum": 5,
+        "maximum": 9,
+        "enum": [5, 6, 8, 9],
+        "exclusiveMinimum": true,
+        "exclusiveMaximum": true
+    });
+    json_schema_check(schema, value, expected_pass);
+}
