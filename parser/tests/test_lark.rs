@@ -258,8 +258,10 @@ fn test_unknown_special_token_lists_available_tokens() {
     ] {
         assert!(err.contains(name), "{name} missing from: {err}");
     }
+}
 
-    // A tokenizer without any special tokens reports the error instead of panicking.
+#[test]
+fn test_unknown_special_token_without_special_tokens_does_not_panic() {
     let words = (0..=255u8).map(|b| vec![b]).collect::<Vec<_>>();
     let trie = TokTrie::from(&TokRxInfo::new(256, 0), &words);
     let env: TokEnv = Arc::new(ApproximateTokEnv::new(trie));
