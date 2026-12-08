@@ -657,6 +657,27 @@ fn compile_contents_map(ctx: &Context, schemadict: IndexMap<&str, &Value>) -> Re
         }
         None => None,
     };
+    // additionalProperties also needs to know which names patternProperties matches
+    let dummy_pattern_properties = match schemadict.get("patternProperties") {
+        Some(pattern_properties) => {
+            let pattern_properties = pattern_properties
+                .as_object()
+                .ok_or_else(|| anyhow!("patternProperties must be an object"))?;
+            Some(Value::from_iter(
+                pattern_properties
+                    .iter()
+                    .map(|(k, _)| (k.as_str(), Value::Bool(true))),
+            ))
+        }
+        None => None,
+    };
+    // In draft 2019-09 and earlier, additionalItems only applies after an array-form items
+    let dummy_array_items = match schemadict.get("items") {
+        Some(Value::Array(items)) => {
+            Some(Value::from_iter(items.iter().map(|_| Value::Bool(true))))
+        }
+        _ => None,
+    };
 
     let mut result = Schema::Any;
     let mut current = HashMap::default();
@@ -681,6 +702,30 @@ fn compile_contents_map(ctx: &Context, schemadict: IndexMap<&str, &Value>) -> Re
                 // (not the real deal, as we don't want to intersect it out of order)
                 if let Some(dummy_props) = &dummy_properties {
                     current.insert("properties", dummy_props);
+                }
+            }
+            if *k == "additionalProperties" && !current.contains_key("patternProperties") {
+                // additionalProperties also needs to know about patternProperties
+                if let Some(dummy_pattern_props) = &dummy_pattern_properties {
+                    current.insert("patternProperties", dummy_pattern_props);
+                }
+            }
+            if *k == "additionalItems" && !current.contains_key("items") {
+                // additionalItems needs to know how many items an array-form items lists
+                if let Some(dummy_itms) = &dummy_array_items {
+                    current.insert("items", dummy_itms);
+                }
+            }
+            // Draft 4 boolean exclusiveMinimum/exclusiveMaximum modify minimum/maximum.
+            // Intersecting the real bound a second time is harmless.
+            for (exclusive, bound) in [
+                ("exclusiveMinimum", "minimum"),
+                ("exclusiveMaximum", "maximum"),
+            ] {
+                if *k == exclusive && v.is_boolean() && !current.contains_key(bound) {
+                    if let Some(&bound_value) = schemadict.get(bound) {
+                        current.insert(bound, bound_value);
+                    }
                 }
             }
             if *k == "items" && !current.contains_key("prefixItems") {
