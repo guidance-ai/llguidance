@@ -9,8 +9,8 @@ use super::{
 
 const DEFAULT_DRAFT: Draft = Draft::Draft202012;
 
-fn draft_for(value: &Value) -> Draft {
-    DEFAULT_DRAFT.detect(value).unwrap_or(DEFAULT_DRAFT)
+fn draft_for(default: Draft, value: &Value) -> Result<Draft> {
+    default.detect(value)
 }
 
 pub struct PreContext {
@@ -30,7 +30,7 @@ pub struct Context<'a> {
 
 impl PreContext {
     pub fn new(contents: Value, _retriever: Option<RetrieveWrapper>) -> Result<Self> {
-        let draft = draft_for(&contents);
+        let draft = draft_for(DEFAULT_DRAFT, &contents)?;
         let base_uri = "#/".to_string();
 
         Ok(PreContext {
@@ -58,11 +58,8 @@ impl<'a> Context<'a> {
         Ok(self.clone())
     }
 
-    pub fn as_resource_ref<'r>(&'a self, contents: &'r Value) -> ResourceRef<'r> {
-        self.draft
-            .detect(contents)
-            .unwrap_or(DEFAULT_DRAFT)
-            .create_resource_ref(contents)
+    pub fn as_resource_ref<'r>(&'a self, contents: &'r Value) -> Result<ResourceRef<'r>> {
+        Ok(draft_for(self.draft, contents)?.create_resource_ref(contents))
     }
 
     pub fn normalize_ref(&self, reference: &str) -> Result<String> {
@@ -71,7 +68,7 @@ impl<'a> Context<'a> {
 
     pub fn lookup_resource(&'a self, reference: &str) -> Result<ResourceRef<'a>> {
         if reference == "#" || reference == "#/" {
-            return Ok(self.as_resource_ref(self.root_doc.as_ref()));
+            return self.as_resource_ref(self.root_doc.as_ref());
         }
 
         if !reference.starts_with("#/") {
@@ -98,6 +95,6 @@ impl<'a> Context<'a> {
             }
         }
 
-        Ok(self.as_resource_ref(content))
+        self.as_resource_ref(content)
     }
 }
