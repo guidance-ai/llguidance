@@ -27,6 +27,8 @@ include_version = false
 [export]
 exclude = ["NodeRef"]
 
+# This calls `rustc -Zunpretty=expanded` and requires nightly,
+# see <https://github.com/mozilla/cbindgen/issues/183>.
 [parse.expand]
 crates = ["llguidance"]
 features = ["ffi-export-symbols"]

@@ -41,7 +41,7 @@ cd "$TOP"
 if [ "$TEST_RUST" = 1 ] ; then
     cd "$TOP"
     cargo fmt --check
-    cargo +nightly run -p llg_header_gen
+    cargo +nightly-2026-11-04 run -p llg_header_gen
     git diff --exit-code c/llguidance.h
 
     cargo clippy --workspace --all-targets --all-features -- -D warnings

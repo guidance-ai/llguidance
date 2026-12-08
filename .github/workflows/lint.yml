@@ -48,11 +48,11 @@ jobs:
     - name: Set up Rust
       uses: dtolnay/rust-toolchain@master
       with:
-        # Pinned to a toolchain that has -Zunpretty=expanded. Update at will.
-        toolchain: nightly-2026-11-08
+        # See CONTRIBUTING.md for details on this nightly.
+        toolchain: nightly-2026-11-04
 
     - name: Regenerate header
-      run: cargo +nightly run -p llg_header_gen
+      run: cargo +nightly-2026-11-04 run -p llg_header_gen
 
     - name: Check header is up to date
       run: git diff --exit-code c/llguidance.h

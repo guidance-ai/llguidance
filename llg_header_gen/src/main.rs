@@ -1,7 +1,5 @@
 //! Generator for `c/llguidance.h`.
-//!
-//! Requires being run with `+nightly`, see:
-//! <https://github.com/mozilla/cbindgen/issues/183>
+
 use std::env;
 use std::path::{Path, PathBuf};
 
