@@ -213,6 +213,52 @@ pub struct RegexExt {
     pub substring_words: Option<String>,
     /// Similar to `substring_chunks: s.split('')`
     pub substring_chars: Option<String>,
+    /// `"number"` or `"integer"`; the remaining fields follow JSON schema.
+    #[serde(
+        rename = "type",
+        default,
+        deserialize_with = "keep_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub number_type: Option<Value>,
+    #[serde(
+        default,
+        deserialize_with = "keep_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub minimum: Option<Value>,
+    #[serde(
+        default,
+        deserialize_with = "keep_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub maximum: Option<Value>,
+    #[serde(
+        rename = "exclusiveMinimum",
+        default,
+        deserialize_with = "keep_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub exclusive_minimum: Option<Value>,
+    #[serde(
+        rename = "exclusiveMaximum",
+        default,
+        deserialize_with = "keep_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub exclusive_maximum: Option<Value>,
+    #[serde(
+        rename = "multipleOf",
+        default,
+        deserialize_with = "keep_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub multiple_of: Option<Value>,
+}
+
+// A plain Option reads `null` as absent; keep it so it is rejected as an invalid value.
+fn keep_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -361,7 +407,7 @@ impl TopLevelGrammar {
     /// The data is of different format, depending on tag:
     /// - "regex" - data is regular expression in rust regex format
     ///   see <https://docs.rs/regex/latest/regex/#syntax>
-    /// - "json" or "json_schema" - data is (stringifed) JSON schema
+    /// - "json" or "json_schema" - data is (stringified) JSON schema
     ///   see <https://github.com/guidance-ai/llguidance/blob/main/docs/json_schema.md>
     /// - "json_object" - equivalent to JSON schema: {"type":"object"}
     /// - "lark" - data is grammar in a variant of Lark syntax

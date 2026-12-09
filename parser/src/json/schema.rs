@@ -51,7 +51,7 @@ pub(crate) const IMPLEMENTED: [&str; 27] = [
 // Keywords that are used for metadata or annotations, not directly driving validation.
 // Note that some keywords like $id and $schema affect the behavior of other keywords, but
 // they can safely be ignored if other keywords aren't present
-pub(crate) const META_AND_ANNOTATIONS: [&str; 15] = [
+pub(crate) const META_AND_ANNOTATIONS: [&str; 16] = [
     "$anchor",
     "$defs",
     "definitions",
@@ -67,6 +67,7 @@ pub(crate) const META_AND_ANNOTATIONS: [&str; 15] = [
     "examples",
     "contentMediaType",
     "contentEncoding",
+    "contentSchema",
 ];
 
 fn limited_str(node: &Value) -> String {
@@ -490,7 +491,7 @@ impl Schema {
                     .as_array()
                     .ok_or_else(|| anyhow!("allOf must be an array"))?;
                 for value in all_of {
-                    let schema = compile_resource(ctx, ctx.as_resource_ref(value))?;
+                    let schema = compile_resource(ctx, ctx.as_resource_ref(value)?)?;
                     result = result.intersect(schema, ctx, 0)?;
                 }
             }
@@ -500,7 +501,7 @@ impl Schema {
                     .ok_or_else(|| anyhow!("anyOf must be an array"))?;
                 let options = any_of
                     .iter()
-                    .map(|value| compile_resource(ctx, ctx.as_resource_ref(value)))
+                    .map(|value| compile_resource(ctx, ctx.as_resource_ref(value)?))
                     .collect::<Result<Vec<_>>>()?;
                 result = result.intersect(Schema::AnyOf(options), ctx, 0)?;
             }
@@ -510,7 +511,7 @@ impl Schema {
                     .ok_or_else(|| anyhow!("oneOf must be an array"))?;
                 let options = one_of
                     .iter()
-                    .map(|value| compile_resource(ctx, ctx.as_resource_ref(value)))
+                    .map(|value| compile_resource(ctx, ctx.as_resource_ref(value)?))
                     .collect::<Result<Vec<_>>>()?;
                 result = result.intersect(Schema::OneOf(options), ctx, 0)?;
             }
@@ -890,7 +891,7 @@ fn compile_type(ctx: &Context, tp: &str, schema: &HashMap<&str, &Value>) -> Resu
     match tp {
         "null" => Ok(Schema::Null),
         "boolean" => Ok(Schema::Boolean(None)),
-        "number" | "integer" => compile_numeric(schema, tp == "integer"),
+        "number" | "integer" => compile_numeric(schema, tp == "integer").map(Schema::Number),
         "string" => compile_string(ctx, schema),
         "array" => compile_array(ctx, schema),
         "object" => compile_object(ctx, schema),
@@ -898,7 +899,10 @@ fn compile_type(ctx: &Context, tp: &str, schema: &HashMap<&str, &Value>) -> Resu
     }
 }
 
-fn compile_numeric(schema: &HashMap<&str, &Value>, integer: bool) -> Result<Schema> {
+pub(crate) fn compile_numeric(
+    schema: &HashMap<&str, &Value>,
+    integer: bool,
+) -> Result<NumberSchema> {
     let minimum = schema.get("minimum").copied();
     let maximum = schema.get("maximum").copied();
     let exclusive_minimum = schema.get("exclusiveMinimum").copied();
@@ -954,14 +958,14 @@ fn compile_numeric(schema: &HashMap<&str, &Value>, integer: bool) -> Result<Sche
             Some(Decimal::try_from(f.abs())?)
         }
     };
-    Ok(Schema::Number(NumberSchema {
+    Ok(NumberSchema {
         minimum,
         maximum,
         exclusive_minimum,
         exclusive_maximum,
         integer,
         multiple_of,
-    }))
+    })
 }
 
 fn compile_string(ctx: &Context, schema: &HashMap<&str, &Value>) -> Result<Schema> {
@@ -1045,12 +1049,12 @@ fn compile_array(ctx: &Context, schema: &HashMap<&str, &Value>) -> Result<Schema
             .as_array()
             .ok_or_else(|| anyhow!("Expected array for 'prefixItems', got {}", limited_str(val)))?
             .iter()
-            .map(|item| compile_resource(ctx, ctx.as_resource_ref(item)))
+            .map(|item| compile_resource(ctx, ctx.as_resource_ref(item)?))
             .collect::<Result<Vec<Schema>>>()?,
     };
     let items = match items {
         None => None,
-        Some(val) => Some(Box::new(compile_resource(ctx, ctx.as_resource_ref(val))?)),
+        Some(val) => Some(Box::new(compile_resource(ctx, ctx.as_resource_ref(val)?)?)),
     };
     Ok(Schema::Array(ArraySchema {
         min_items,
@@ -1071,14 +1075,21 @@ fn compile_prop_map(
             .as_object()
             .ok_or_else(|| anyhow!("Expected object for '{lbl}', got {}", limited_str(val)))?
             .iter()
-            .map(|(k, v)| compile_resource(ctx, ctx.as_resource_ref(v)).map(|v| (k.clone(), v)))
+            .map(|(k, v)| compile_resource(ctx, ctx.as_resource_ref(v)?).map(|v| (k.clone(), v)))
             .collect(),
     }
 }
 
 fn get_usize(schema: &HashMap<&str, &Value>, name: &str) -> Result<Option<usize>> {
     if let Some(val) = schema.get(name) {
-        if let Some(val) = val.as_u64() {
+        // JSON Schema treats a number with a zero fractional part (e.g. 2.0) as an integer.
+        let int_val = val.as_u64().or_else(|| {
+            val.as_f64()
+                // `u64::MAX as f64` rounds up to 2^64, so `<` keeps the cast exact.
+                .filter(|f| *f >= 0.0 && *f < u64::MAX as f64 && f.fract() == 0.0)
+                .map(|f| f as u64)
+        });
+        if let Some(val) = int_val {
             ensure!(
                 val <= usize::MAX as u64,
                 "Value {val} for '{name}' is too large"
@@ -1129,7 +1140,7 @@ fn compile_object(ctx: &Context, schema: &HashMap<&str, &Value>) -> Result<Schem
 
     let additional_properties = match additional_properties {
         None => None,
-        Some(val) => Some(Box::new(compile_resource(ctx, ctx.as_resource_ref(val))?)),
+        Some(val) => Some(Box::new(compile_resource(ctx, ctx.as_resource_ref(val)?)?)),
     };
     let required = match required {
         None => IndexSet::new(),
@@ -1163,11 +1174,17 @@ fn compile_object(ctx: &Context, schema: &HashMap<&str, &Value>) -> Result<Schem
 fn mk_object_schema(obj: ObjectSchema) -> Schema {
     if let Some(max) = obj.max_properties {
         if obj.min_properties > max {
-            return Schema::unsat("minProperties > maxProperties");
+            return Schema::unsat(&format!(
+                "minProperties ({}) is greater than maxProperties ({max})",
+                obj.min_properties
+            ));
         }
-    }
-    if obj.required.len() > obj.max_properties.unwrap_or(usize::MAX) {
-        return Schema::unsat("required > maxProperties");
+        if obj.required.len() > max {
+            return Schema::unsat(&format!(
+                "number of required properties ({}) is greater than maxProperties ({max})",
+                obj.required.len()
+            ));
+        }
     }
 
     Schema::Object(obj)

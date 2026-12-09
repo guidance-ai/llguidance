@@ -255,7 +255,7 @@ impl LLMatcher {
             let token = draft_tokens[token_idx];
 
             match self.inner.try_consume_tokens(&[token]) {
-                Ok(cosumed) if cosumed > 0 => state_advancements += 1,
+                Ok(consumed) if consumed > 0 => state_advancements += 1,
                 _ => break,
             }
         }
@@ -515,7 +515,7 @@ impl LLMatcher {
     fn compute_bitmask(&mut self, py: Python<'_>) -> Cow<'_, [u8]> {
         py.detach(|| {
             let m = self.compute_mask_or_eos();
-            let words = m.as_slice();
+            let words = &m.as_slice()[..m.len().div_ceil(32)];
             let mut bytes = vec![0u8; words.len() * 4];
             llguidance::toktrie::bytes::write_u32s_as_le_bytes(words, &mut bytes);
             Cow::Owned(bytes)

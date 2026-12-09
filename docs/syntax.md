@@ -31,7 +31,7 @@ You can also inline JSON schema in the lark grammar, using `%json { ... }` synta
 (it behaves like a non-terminal).
 
 For example, this defines a JSON function calling schema for Meta Llama 3.1,
-according to [their website](https://www.llama.com/docs/model-cards-and-prompt-formats/llama3_1/#json-based-tool-calling):
+according to [their documentation](https://github.com/meta-llama/llama-models/blob/main/models/llama3_1/prompt_format.md#json-based-tool-calling):
 
 ```lark
 start: TEXT | fun_call
@@ -301,9 +301,11 @@ ABC: %regex {
 }
 ```
 
-#### Future extensions
+#### Numbers
 
-Following `%regex` syntax is planned (compatible with JSON schema):
+`%regex` accepts `"type": "number"` or `"type": "integer"` with the numeric
+constraints `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, and
+`multipleOf`. These use the same numeric syntax, constraints, and limits as `%json`:
 
 ```lark
 BOUNDED_NUM: %regex {
@@ -318,6 +320,14 @@ MULT_NUM: %regex {
   "multipleOf": 10
 }
 ```
+
+Numeric `%regex` can be used in terminals and combined with other regexes using
+concatenation, `|`, `&`, and `~`. It matches the number itself without surrounding
+whitespace. `type` is required when numeric keywords are present; they cannot be
+combined with substring options. Other types and keywords are rejected.
+
+Exclusive bounds accept both numeric values and the older boolean form: for
+example, `"minimum": 0, "exclusiveMinimum": true` excludes zero.
 
 ### Ordered integer ranges
 
@@ -417,7 +427,7 @@ there is less need now for using multiple grammars, but it is still supported.
 We may add nested lark grammars in future.
 
 Inside of Lark grammar, you can reference other grammars using syntax like `@my_grammar`,
-refering to grammar with `"name": "my_grammar"` (numeric reference like `@17` are **no longer supported**).
+referring to grammar with `"name": "my_grammar"` (numeric references like `@17` are **no longer supported**).
 The top-level grammar is at index 0.
 
 You can specify temperature for subgrammar by referencing it via
@@ -482,7 +492,7 @@ Following features of Lark syntax are currently not supported:
 - templates
 - imports (other than built-in `%import common`)
 - regexes use Rust `regex` crate [syntax](https://docs.rs/regex/latest/regex/#syntax), not Python's `re` (though they are similar)
-- certain string syntax, see [issue](https://github.com/microsoft/llguidance/issues/54)
+- certain string syntax, see [issue](https://github.com/guidance-ai/llguidance/issues/54)
 
 ## Performance tips
 

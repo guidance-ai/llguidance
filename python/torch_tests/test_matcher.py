@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Tuple
 import llguidance
 import numpy as np
 import pytest
-from llguidance import LLMatcher, LLParserLimits, LLTokenizer, StructTag
+from llguidance import LLMatcher, LLParserLimits, LLTokenizer, StructTag, grammar_from
 from llguidance.numpy import (
     allocate_token_bitmask,
     consume_token_par,
@@ -87,6 +87,39 @@ def check_grammar(grm: str, passing: List[str], failing: List[str]) -> None:
         check_one_grammar(grm, s, False)
 
 
+@pytest.mark.parametrize("character_class", [False, True], ids=["literal", "class"])
+@pytest.mark.parametrize(
+    "spelling, expected",
+    [
+        (r"\u0041", "A"),
+        (r"\u00e9", "é"),
+        (r"\u0000", "\0"),
+        (r"\u03A9", "Ω"),
+        (r"\U00000041", "A"),
+        (r"\U0000005D", "]"),
+        (r"\U0001F600", "😀"),
+    ],
+)
+def test_gbnf_unicode_escapes(spelling: str, expected: str, character_class: bool) -> None:
+    expression = f"[{spelling}]" if character_class else f'"{spelling}"'
+    grammar = grammar_from("gbnf", f"root ::= {expression}")
+    check_grammar(grammar, [expected], ["Z"])
+
+
+@pytest.mark.parametrize(
+    "expression, passing, failing",
+    [
+        ('("a"{2})*', ["aa", "aaaa"], ["FINAL_REJECT:a", "FINAL_REJECT:aaa", "b"]),
+        ('("a"*)? "b"', ["b", "aab"], ["FINAL_REJECT:aa", "c"]),
+        ('("ab"+){2}', ["abab", "ababab"], ["FINAL_REJECT:ab", "ba"]),
+        ('([0-9]{1,3})+ "."', ["1.", "1234."], ["FINAL_REJECT:12", "."]),
+    ],
+)
+def test_gbnf_nested_repetition(expression: str, passing: List[str], failing: List[str]) -> None:
+    grammar = grammar_from("gbnf", f"root ::= {expression}")
+    check_grammar(grammar, passing, failing)
+
+
 def test_json() -> None:
     grm = LLMatcher.grammar_from_json_schema({"type": "object"},
                                              {"whitespace_flexible": False})
@@ -164,6 +197,31 @@ def mask_has(mask: NDArray[np.int32], t: int) -> bool:
     v: int = mask[t // 32]
     # use np.int32 to avoid int32 overflow errors
     return bool(v & (np.int32(1) << (t % 32)) != 0)
+
+
+@pytest.mark.parametrize(("vocab_size", "mask_bytes"), [(255, 32), (256, 32), (257, 36)])
+@pytest.mark.parametrize("consumed", ["", "a"], ids=["initial", "eos-only"])
+def test_compute_bitmask_size_and_contents(vocab_size: int, mask_bytes: int, consumed: str) -> None:
+    class ByteTokenizer:
+        tokens = [bytes([i]) for i in range(vocab_size - 1)] + [b"<eos>"]
+        eos_token_id = len(tokens) - 1
+        bos_token_id = None
+        special_token_ids = [eos_token_id]
+
+        def __call__(self, text: bytes) -> List[int]:
+            return list(text)
+
+    t = LLTokenizer(llguidance.TokenizerWrapper(ByteTokenizer()), slices=[])
+    m = LLMatcher(t, 'start: "a" | "x"')
+    check_err(m)
+    allowed = t.tokenize_str("ax")
+    if consumed:
+        assert m.consume_tokens(t.tokenize_str(consumed))
+        allowed = [t.eos_token]
+
+    mask = m.compute_bitmask()
+    assert len(mask) == mask_bytes
+    assert int.from_bytes(mask, "little") == sum(1 << token for token in allowed)
 
 
 def test_par_errors() -> None:

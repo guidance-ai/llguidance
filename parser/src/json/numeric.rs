@@ -1,7 +1,8 @@
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
+use derivre::RegexAst;
 use regex_syntax::escape;
 
-use super::schema::NumberSchema;
+use super::{schema::NumberSchema, UnsatisfiableSchemaError};
 
 /// coef * 10^-exp
 #[cfg_attr(test, derive(PartialEq))]
@@ -82,6 +83,82 @@ fn mk_or(parts: Vec<String>) -> String {
 
 fn num_digits(n: i64) -> usize {
     n.abs().to_string().len()
+}
+
+pub(crate) fn number_regex(num: &NumberSchema) -> Result<RegexAst> {
+    if num.integer {
+        json_int(num)
+    } else {
+        json_number(num)
+    }
+}
+
+#[cfg(feature = "lark")]
+pub(crate) fn numeric_regex(
+    keywords: &serde_json::Map<String, serde_json::Value>,
+    integer: bool,
+) -> Result<RegexAst> {
+    let keywords = keywords
+        .iter()
+        .map(|(key, value)| (key.as_str(), value))
+        .collect();
+    number_regex(&super::schema::compile_numeric(&keywords, integer)?)
+}
+
+fn json_int(num: &NumberSchema) -> Result<RegexAst> {
+    check_number_bounds(num).map_err(|e| {
+        anyhow!(UnsatisfiableSchemaError {
+            message: e.to_string(),
+        })
+    })?;
+    let (minimum, maximum) = normalize_integer_bounds(num);
+    let rx = rx_int_range(minimum, maximum).with_context(|| {
+        format!("Failed to generate regex for integer range: min={minimum:?}, max={maximum:?}")
+    })?;
+    let mut ast = RegexAst::Regex(rx);
+    // -0 is another spelling of zero, even when the range has no negative values.
+    // Add it here rather than in rx_int_range, which also builds digit fragments.
+    if minimum.is_none_or(|min| min <= 0) && maximum.is_none_or(|max| max >= 0) {
+        ast = RegexAst::Or(vec![ast, RegexAst::Literal("-0".to_string())]);
+    }
+    if let Some(d) = num.multiple_of.as_ref() {
+        ast = RegexAst::And(vec![ast, signed_multiple_of_ast(d.coef, d.exp)]);
+    }
+    Ok(ast)
+}
+
+fn json_number(num: &NumberSchema) -> Result<RegexAst> {
+    check_number_bounds(num).map_err(|e| {
+        anyhow!(UnsatisfiableSchemaError {
+            message: e.to_string(),
+        })
+    })?;
+    let (minimum, exclusive_minimum) = num.get_minimum();
+    let (maximum, exclusive_maximum) = num.get_maximum();
+    let rx = rx_float_range(minimum, maximum, !exclusive_minimum, !exclusive_maximum)
+        .with_context(|| {
+            format!("Failed to generate regex for float range: min={minimum:?}, max={maximum:?}")
+        })?;
+    let mut ast = RegexAst::Regex(rx);
+    if let Some(d) = num.multiple_of.as_ref() {
+        ast = RegexAst::And(vec![ast, signed_multiple_of_ast(d.coef, d.exp)]);
+    }
+    Ok(ast)
+}
+
+/// Build the `multipleOf` regex constraint with sign handling.
+///
+/// derivre's `RegexAst::MultipleOf` matches only the unsigned numeric literal
+/// (the digits, plus a decimal point for non-integer `multipleOf`); it has no
+/// transition for a leading `-`. Allow an optional sign here, otherwise
+/// negative multiples (e.g. `-6` for `multipleOf 3`) would be rejected.
+/// Divisibility is independent of sign.
+/// https://github.com/guidance-ai/llguidance/issues/222
+fn signed_multiple_of_ast(coef: u32, exp: u32) -> RegexAst {
+    RegexAst::Concat(vec![
+        RegexAst::Regex("-?".to_string()),
+        RegexAst::MultipleOf(coef, exp),
+    ])
 }
 
 pub fn rx_int_range(left: Option<i64>, right: Option<i64>) -> Result<String> {
@@ -265,12 +342,17 @@ fn lexi_0_to_x(x: &str, incl: bool) -> Result<String> {
             return Ok(format!("[0-{}][0-9]*", x0 - 1));
         }
 
+        let mut rest = lexi_0_to_x(x_rest, incl)?;
+        if x_rest.chars().any(|c| c != '0') {
+            // stopping right after x0 gives a number below x, e.g. "2" for "25"
+            rest = format!("({rest})?");
+        }
         let mut parts = vec![format!(
             "{}{}",
             x.chars()
                 .next()
                 .ok_or_else(|| anyhow!("String x is unexpectedly empty"))?,
-            lexi_0_to_x(x_rest, incl)?
+            rest
         )];
         if x0 > 0 {
             parts.push(format!("[0-{}][0-9]*", x0 - 1));
@@ -307,13 +389,18 @@ fn lexi_range(ld: &str, rd: &str, ld_incl: bool, rd_incl: bool) -> Result<String
         if l0 == r0 {
             let ld_rest = &ld[1..];
             let rd_rest = &rd[1..];
-            Ok(format!(
-                "{}{}",
-                ld.chars()
-                    .next()
-                    .ok_or_else(|| anyhow!("ld is unexpectedly empty"))?,
-                lexi_range(ld_rest, rd_rest, ld_incl, rd_incl)?
-            ))
+            let first = ld
+                .chars()
+                .next()
+                .ok_or_else(|| anyhow!("ld is unexpectedly empty"))?;
+            let rest = lexi_range(ld_rest, rd_rest, ld_incl, rd_incl)?;
+            if ld_incl && ld_rest.chars().all(|c| c == '0') {
+                // ld may be zero-padded to the length of rd; the remaining
+                // digits are then optional, since stopping here equals ld
+                Ok(format!("{first}({rest})?"))
+            } else {
+                Ok(format!("{first}{rest}"))
+            }
         } else {
             if l0 >= r0 {
                 return Err(anyhow!("l0 must be less than r0"));
@@ -331,12 +418,17 @@ fn lexi_range(ld: &str, rd: &str, ld_incl: bool, rd_incl: bool) -> Result<String
             }
             let rd_rest = rd[1..].trim_end_matches('0');
             if !rd_rest.is_empty() || rd_incl {
+                let mut rest = lexi_0_to_x(rd_rest, rd_incl)?;
+                if !rd_rest.is_empty() {
+                    // rd_rest has no trailing zeros, so stopping at r0 is below rd
+                    rest = format!("({rest})?");
+                }
                 parts.push(format!(
                     "{}{}",
                     rd.chars()
                         .next()
                         .ok_or_else(|| anyhow!("rd is unexpectedly empty"))?,
-                    lexi_0_to_x(rd_rest, rd_incl)?
+                    rest
                 ));
             }
             Ok(mk_or(parts))
@@ -403,7 +495,7 @@ pub fn rx_float_range(
                     right
                 ));
             }
-            if left == right {
+            let rx = if left == right {
                 if left_inclusive && right_inclusive {
                     Ok(format!("({})", escape(&float_to_str(left))))
                 } else {
@@ -468,7 +560,7 @@ pub fn rx_float_range(
                         "\\.{}",
                         lexi_range(&ld, &rd, left_inclusive, right_inclusive)?
                     );
-                    if ld.parse::<i64>().unwrap_or(0) == 0 {
+                    if left_inclusive && ld.chars().all(|c| c == '0') {
                         Ok(format!("({left_rec}({suff})?)"))
                     } else {
                         Ok(format!("({left_rec}{suff})"))
@@ -501,6 +593,12 @@ pub fn rx_float_range(
 
                     Ok(mk_or(parts))
                 }
+            }?;
+            if left == 0.0 && left_inclusive {
+                // zero is in range, so accept it as -0 (or 0.0) too
+                Ok(mk_or(vec![rx, "-?0(\\.0+)?".to_string()]))
+            } else {
+                Ok(rx)
             }
         }
     }
@@ -736,13 +834,23 @@ mod test_ranges {
 
         let eps1 = 0.0000001;
         let eps2 = 0.01;
-        let test_cases = vec![
+        let mut test_cases = vec![
             left.unwrap_or(-1000.0),
             right.unwrap_or(1000.0),
             0.0,
             left_int.unwrap_or(-1000) as f64,
             right_int.unwrap_or(1000) as f64,
         ];
+        // The offsets below keep the number of fractional digits, so also
+        // try each bound cut short, e.g. 0.2 and 0.25 for a bound of 0.253
+        for bound in [left, right].into_iter().flatten() {
+            let s = bound.to_string();
+            if let Some(dot) = s.find('.') {
+                for end in dot + 2..s.len() {
+                    test_cases.push(s[..end].parse().unwrap());
+                }
+            }
+        }
         for x in test_cases {
             for offset in [0.0, -eps1, eps1, -eps2, eps2, 1.0, -1.0].iter() {
                 let n = x + offset;
@@ -770,6 +878,13 @@ mod test_ranges {
                 }
             }
         }
+
+        // -0 equals 0, so it matches exactly when zero is in range
+        let zero_in_range = left.is_none_or(|l| l < 0.0 || (l == 0.0 && left_inclusive))
+            && right.is_none_or(|r| r > 0.0 || (r == 0.0 && right_inclusive));
+        for zero in ["0", "0.0", "-0", "-0.0", "-0.00"] {
+            assert_eq!(re.is_match(zero), zero_in_range, "{zero} vs {rx:?}");
+        }
     }
 
     #[test]
@@ -777,12 +892,23 @@ mod test_ranges {
         let cases = vec![
             (Some(0.0), Some(10.0)),
             (Some(-10.0), Some(0.0)),
+            (Some(-0.5), Some(0.5)),
+            (Some(-1.5), Some(0.0)),
+            (Some(0.0), Some(2.5)),
             (Some(0.5), Some(0.72)),
             (Some(0.5), Some(1.72)),
             (Some(0.5), Some(1.32)),
             (Some(0.45), Some(0.5)),
             (Some(0.3245), Some(0.325)),
             (Some(0.443245), Some(0.44325)),
+            (Some(0.0), Some(0.05)),
+            (Some(0.1), Some(0.15)),
+            (Some(1.2), Some(1.25)),
+            (Some(10.5), Some(10.5501)),
+            (Some(0.0), Some(2.3e-7)),
+            (Some(-1.25), Some(-1.2)),
+            (Some(-0.05), Some(0.05)),
+            (None, Some(0.05)),
             (Some(1.0), Some(2.34)),
             (Some(1.33), Some(2.0)),
             (Some(1.0), Some(10.34)),
@@ -791,6 +917,9 @@ mod test_ranges {
             (Some(-17.23), Some(-1.33)),
             (Some(-1.23), Some(-1.221)),
             (Some(-10.2), Some(45293.9)),
+            (Some(0.1), Some(0.25)),
+            (Some(0.0), Some(1.25)),
+            (Some(0.21), Some(0.253)),
             (None, Some(0.0)),
             (None, Some(1.0)),
             (None, Some(1.5)),
@@ -800,6 +929,10 @@ mod test_ranges {
             (None, Some(-1.23)),
             (None, Some(103.74)),
             (None, Some(100.0)),
+            (None, Some(0.25)),
+            (None, Some(0.205)),
+            (None, Some(12.34)),
+            (None, Some(99.99)),
             (Some(0.0), None),
             (Some(1.0), None),
             (Some(1.5), None),
@@ -809,6 +942,8 @@ mod test_ranges {
             (Some(-1.23), None),
             (Some(103.74), None),
             (Some(100.0), None),
+            (Some(-0.25), None),
+            (Some(-12.34), None),
             (None, None),
             (Some(-103.4), Some(-103.4)),
             (Some(-27.0), Some(-27.0)),
