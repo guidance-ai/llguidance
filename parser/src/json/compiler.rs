@@ -8,10 +8,10 @@ use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::numeric::{check_number_bounds, normalize_integer_bounds, rx_float_range, rx_int_range};
+use super::numeric::number_regex;
 use super::schema::{build_schema, ArraySchema, ObjectSchema, OptSchemaExt, Schema};
 use super::shared_context::PatternPropertyCache;
-use super::RetrieveWrapper;
+use super::{RetrieveWrapper, UnsatisfiableSchemaError};
 
 use crate::{GrammarBuilder, NodeRef};
 
@@ -41,17 +41,6 @@ pub struct JsonCompileOptions {
 
 fn json_dumps(target: &serde_json::Value) -> String {
     serde_json::to_string(target).unwrap()
-}
-
-#[derive(Debug)]
-struct UnsatisfiableSchemaError {
-    message: String,
-}
-
-impl std::fmt::Display for UnsatisfiableSchemaError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Unsatisfiable schema: {}", self.message)
-    }
 }
 
 // Keep both JSON string paths aligned with Derivre's regular escape policy.
@@ -278,44 +267,6 @@ impl Compiler {
         }
     }
 
-    fn json_int(&mut self, num: &NumberSchema) -> Result<RegexAst> {
-        check_number_bounds(num).map_err(|e| {
-            anyhow!(UnsatisfiableSchemaError {
-                message: e.to_string(),
-            })
-        })?;
-        let (minimum, maximum) = normalize_integer_bounds(num);
-        let rx = rx_int_range(minimum, maximum).with_context(|| {
-            format!("Failed to generate regex for integer range: min={minimum:?}, max={maximum:?}")
-        })?;
-        let mut ast = RegexAst::Regex(rx);
-        if let Some(d) = num.multiple_of.as_ref() {
-            ast = RegexAst::And(vec![ast, signed_multiple_of_ast(d.coef, d.exp)]);
-        }
-        Ok(ast)
-    }
-
-    fn json_number(&mut self, num: &NumberSchema) -> Result<RegexAst> {
-        check_number_bounds(num).map_err(|e| {
-            anyhow!(UnsatisfiableSchemaError {
-                message: e.to_string(),
-            })
-        })?;
-        let (minimum, exclusive_minimum) = num.get_minimum();
-        let (maximum, exclusive_maximum) = num.get_maximum();
-        let rx = rx_float_range(minimum, maximum, !exclusive_minimum, !exclusive_maximum)
-            .with_context(|| {
-                format!(
-                    "Failed to generate regex for float range: min={minimum:?}, max={maximum:?}"
-                )
-            })?;
-        let mut ast = RegexAst::Regex(rx);
-        if let Some(d) = num.multiple_of.as_ref() {
-            ast = RegexAst::And(vec![ast, signed_multiple_of_ast(d.coef, d.exp)]);
-        }
-        Ok(ast)
-    }
-
     fn ast_lexeme(&mut self, ast: RegexAst) -> Result<NodeRef> {
         let id = self.builder.regex.add_ast(ast)?;
         Ok(self.builder.lexeme(id))
@@ -373,7 +324,7 @@ impl Compiler {
 
         let json_any = self.builder.new_node("json_any");
         self.any_cache = Some(json_any); // avoid infinite recursion
-        let num = self.json_number(&NumberSchema::default())?;
+        let num = number_regex(&NumberSchema::default())?;
         let tf = self.builder.regex.regex("true|false")?;
         let options = vec![
             self.builder.string("null"),
@@ -634,12 +585,12 @@ impl Compiler {
 
         let node = match (prefixed, required) {
             (true, true) => {
-                // If we know we have preceeding elements, we can safely just add a (',' + e)
+                // If we know we have preceding elements, we can safely just add a (',' + e)
                 let rest_seq = self.ordered_sequence(rest, true, cache)?;
                 self.builder.join(&[comma, item, rest_seq])
             }
             (true, false) => {
-                // If we know we have preceeding elements, we can safely just add an optional(',' + e)
+                // If we know we have preceding elements, we can safely just add an optional(',' + e)
                 // TODO optimization: if the rest is all optional, we can nest the rest in the optional
                 let comma_item = self.builder.join(&[comma, item]);
                 let optional_comma_item = self.builder.optional(comma_item);
@@ -713,11 +664,7 @@ impl Compiler {
             Schema::Boolean(None) => Some(RegexAst::Regex("true|false".to_string())),
             Schema::Boolean(Some(value)) => literal_regex(if *value { "true" } else { "false" }),
 
-            Schema::Number(num) => Some(if num.integer {
-                self.json_int(num)?
-            } else {
-                self.json_number(num)?
-            }),
+            Schema::Number(num) => Some(number_regex(num)?),
 
             Schema::String(opts) => return self.gen_json_string(opts.clone()).map(Some),
 
@@ -809,6 +756,13 @@ impl Compiler {
                         }));
                     }
                 }
+            }
+
+            // The emptiness check above passed, so if `ast` intersects a literal
+            // with other regexes, it matches exactly that literal. Emit the
+            // literal itself so the lexer does not have to match the intersection.
+            if let Some(lit) = and_literal(&ast) {
+                ast = RegexAst::Literal(lit.to_string());
             }
 
             ast = self.json_quote(ast);
@@ -925,36 +879,32 @@ impl Compiler {
         let mut required_items = vec![];
         let mut optional_items = vec![];
 
-        // If max_items is None, we can add an infinite tail of items later
-        let n_to_add = max_items.map_or(arr.prefix_items.len().max(min_items), |max| max);
+        // Consider at most maxItems prefix items.
+        let prefix_count = max_items.map_or(arr.prefix_items.len(), |max| {
+            max.min(arr.prefix_items.len())
+        });
 
-        for i in 0..n_to_add {
-            let item = if i < arr.prefix_items.len() {
-                match self.gen_json(&arr.prefix_items[i]) {
-                    Ok(node) => node,
-                    Err(e) => match e.downcast_ref::<UnsatisfiableSchemaError>() {
-                        // If it's not an UnsatisfiableSchemaError, just propagate it normally
-                        None => return Err(e),
-                        // Item is optional; don't raise UnsatisfiableSchemaError.
-                        // Set max_items to the current index, as we can't satisfy any more items.
-                        Some(_) if i >= min_items => {
-                            max_items = Some(i);
-                            break;
-                        }
-                        // Item is required; add context and propagate UnsatisfiableSchemaError
-                        Some(_) => {
-                            return Err(e.context(UnsatisfiableSchemaError {
-                                message: format!(
-                                    "prefixItems[{i}] is unsatisfiable but minItems is {min_items}"
-                                ),
-                            }));
-                        }
-                    },
-                }
-            } else if let Some(compiled) = &additional_item_grm {
-                *compiled
-            } else {
-                break;
+        for i in 0..prefix_count {
+            let item = match self.gen_json(&arr.prefix_items[i]) {
+                Ok(node) => node,
+                Err(e) => match e.downcast_ref::<UnsatisfiableSchemaError>() {
+                    // If it's not an UnsatisfiableSchemaError, just propagate it normally
+                    None => return Err(e),
+                    // Item is optional; don't raise UnsatisfiableSchemaError.
+                    // Set max_items to the current index, as we can't satisfy any more items.
+                    Some(_) if i >= min_items => {
+                        max_items = Some(i);
+                        break;
+                    }
+                    // Item is required; add context and propagate UnsatisfiableSchemaError
+                    Some(_) => {
+                        return Err(e.context(UnsatisfiableSchemaError {
+                            message: format!(
+                                "prefixItems[{i}] is unsatisfiable but minItems is {min_items}"
+                            ),
+                        }));
+                    }
+                },
             };
 
             if i < min_items {
@@ -964,10 +914,26 @@ impl Compiler {
             }
         }
 
-        if max_items.is_none() {
-            if let Some(additional_item) = additional_item_grm {
-                // Add an infinite tail of items
-                optional_items.push(self.sequence(additional_item)?);
+        // Compile the homogeneous tail compactly instead of expanding every item.
+        if let Some(additional_item) = additional_item_grm {
+            // Array bounds include the prefix items that were already compiled.
+            let explicit_items = required_items.len() + optional_items.len();
+            let remaining_min = min_items.saturating_sub(explicit_items);
+            let remaining_max = max_items.map(|max| max.saturating_sub(explicit_items));
+
+            if remaining_max != Some(0) {
+                let tail = if remaining_min == 0 && remaining_max.is_none() {
+                    self.sequence(additional_item)?
+                } else {
+                    // The tail contains at least one item; its entirety may be optional below.
+                    self.bounded_sequence(additional_item, remaining_min.max(1), remaining_max)?
+                };
+
+                if remaining_min == 0 {
+                    optional_items.push(tail);
+                } else {
+                    required_items.push(tail);
+                }
             }
         }
 
@@ -1008,19 +974,13 @@ impl Compiler {
     }
 }
 
-/// Build the `multipleOf` regex constraint with sign handling.
-///
-/// derivre's `RegexAst::MultipleOf` matches only the unsigned numeric literal
-/// (the digits, plus a decimal point for non-integer `multipleOf`); it has no
-/// transition for a leading `-`. Allow an optional sign here, otherwise
-/// negative multiples (e.g. `-6` for `multipleOf 3`) would be rejected.
-/// Divisibility is independent of sign.
-/// https://github.com/guidance-ai/llguidance/issues/222
-fn signed_multiple_of_ast(coef: u32, exp: u32) -> RegexAst {
-    RegexAst::Concat(vec![
-        RegexAst::Regex("-?".to_string()),
-        RegexAst::MultipleOf(coef, exp),
-    ])
+/// The literal in an intersection (possibly nested), if any.
+fn and_literal(ast: &RegexAst) -> Option<&str> {
+    match ast {
+        RegexAst::Literal(s) => Some(s),
+        RegexAst::And(args) => args.iter().find_map(and_literal),
+        _ => None,
+    }
 }
 
 fn always_non_empty(ast: &RegexAst) -> bool {
@@ -1050,8 +1010,185 @@ fn always_non_empty(ast: &RegexAst) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::ParserLimits;
+    use crate::api::{GrammarInit, GrammarWithLexer, ParserLimits, TopLevelGrammar};
     use serde_json::json;
+
+    fn compile_schema(schema: Value) -> Result<GrammarResult> {
+        JsonCompileOptions::default()
+            .json_to_llg(GrammarBuilder::new(None, ParserLimits::default()), schema)
+    }
+
+    #[test]
+    fn large_bounded_array_stays_compact() {
+        let result = compile_schema(json!({
+            "type": "array",
+            "items": {"type": "string"},
+            "maxItems": 30_000
+        }))
+        .expect("large bounded array should compile");
+
+        assert!(
+            result.builder.num_nodes() < 256,
+            "bounded array expanded into {} grammar symbols",
+            result.builder.num_nodes()
+        );
+    }
+
+    #[test]
+    fn large_bounded_array_with_prefix_items_stays_compact() {
+        let result = compile_schema(json!({
+            "type": "array",
+            "prefixItems": [{"type": "string"}, {"type": "integer"}],
+            "items": {"type": "boolean"},
+            "minItems": 1,
+            "maxItems": 30_000
+        }))
+        .expect("large bounded array with prefix items should compile");
+
+        assert!(result.builder.num_nodes() < 256);
+    }
+
+    #[test]
+    fn large_minimum_array_stays_compact() {
+        let result = compile_schema(json!({
+            "type": "array",
+            "items": {"type": "integer"},
+            "minItems": 29_999,
+            "maxItems": 30_000
+        }))
+        .expect("large required array should compile");
+
+        assert!(result.builder.num_nodes() < 256);
+    }
+
+    #[test]
+    fn multiple_large_bounded_array_schemas_stay_compact() {
+        let schema = json!({
+            "type": "object",
+            "properties": {
+                "values": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 1,
+                    "maxItems": 30_000
+                }
+            },
+            "required": ["values"],
+            "additionalProperties": false
+        });
+        let variants: Vec<Value> = ["first", "second"]
+            .into_iter()
+            .enumerate()
+            .map(|(index, name)| {
+                let mut payload = schema.clone();
+                payload
+                    .as_object_mut()
+                    .expect("payload schema should be an object")
+                    .insert("$id".to_string(), json!(format!("urn:example:{index}")));
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "name": {"const": name},
+                        "payload": payload
+                    },
+                    "required": ["name", "payload"],
+                    "additionalProperties": false
+                })
+            })
+            .collect();
+        let combined_schema = json!({
+            "type": "object",
+            "properties": {
+                "entries": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {"anyOf": variants}
+                }
+            },
+            "required": ["entries"],
+            "additionalProperties": false
+        });
+
+        let grammar = GrammarInit::Serialized(TopLevelGrammar {
+            grammars: vec![
+                GrammarWithLexer {
+                    lark_grammar: Some("start: @first | @second | @combined".to_string()),
+                    ..Default::default()
+                },
+                GrammarWithLexer {
+                    name: Some("first".to_string()),
+                    json_schema: Some(schema.clone()),
+                    ..Default::default()
+                },
+                GrammarWithLexer {
+                    name: Some("second".to_string()),
+                    json_schema: Some(schema),
+                    ..Default::default()
+                },
+                GrammarWithLexer {
+                    name: Some("combined".to_string()),
+                    json_schema: Some(combined_schema),
+                    ..Default::default()
+                },
+            ],
+            max_tokens: None,
+        });
+
+        let (compiled, _) = grammar
+            .clone()
+            .to_internal(None, ParserLimits::default())
+            .expect("multiple bounded-array schemas should compile");
+        grammar
+            .to_cgrammar(
+                None,
+                &mut crate::Logger::new(0, 0),
+                ParserLimits::default(),
+                vec![],
+            )
+            .expect("bounded-array grammars should fit the compact symbol representation");
+        assert!(
+            compiled.num_symbols() < 512,
+            "bounded-array grammars expanded into {} symbols",
+            compiled.num_symbols()
+        );
+    }
+
+    #[test]
+    fn zero_maximum_array_compiles() {
+        compile_schema(json!({
+            "type": "array",
+            "items": {"type": "string"},
+            "maxItems": 0
+        }))
+        .expect("empty bounded array should compile");
+    }
+
+    #[test]
+    fn optional_unsatisfiable_prefix_preserves_empty_array() {
+        compile_schema(json!({
+            "type": "array",
+            "prefixItems": [false],
+            "items": {"type": "string"},
+            "maxItems": 30_000
+        }))
+        .expect("unsatisfiable optional prefix should still allow an empty array");
+    }
+
+    #[test]
+    fn unsatisfiable_array_bounds_are_rejected() {
+        let error = compile_schema(json!({
+            "type": "array",
+            "items": {"type": "string"},
+            "minItems": 2,
+            "maxItems": 1
+        }))
+        .err()
+        .expect("inverted array bounds should be rejected");
+
+        assert!(error
+            .to_string()
+            .contains("minItems (2) is greater than maxItems (1)"));
+    }
 
     #[test]
     fn json_quote_default_allows_u_escape() {

@@ -1,6 +1,6 @@
 [package]
 name = "toktrie_hf_downloader"
-version = "1.8.0"
+version = "1.9.1"
 edition = "2021"
 license = "MIT"
 description = "HuggingFace Hub download library support for toktrie and llguidance"
@@ -13,3 +13,6 @@ toktrie_hf_tokenizers = { workspace = true }
 anyhow = "1.0.95"
 log = "0.4.25"
 hf-hub = "0.4.2"
+
+[dev-dependencies]
+tempfile = "3"

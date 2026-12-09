@@ -1,7 +1,7 @@
 use rstest::*;
 use serde_json::{json, Value};
 
-use llg_test_utils::{json_err_test, json_schema_check, NumericBounds};
+use llg_test_utils::{json_err_test, json_schema_check, lark_str_test, NumericBounds};
 
 #[test]
 fn null_schema() {
@@ -330,14 +330,12 @@ fn number_upper_bound(
     // #[values(-4.2e9, -11.0, -2.0, -1.0, -3.4e-8, 0.0, 2.3e-7, 1.0, 2.0, 11.0, 3.4e8)]
     #[values(-100.0, 0.0, 1.0, 100.0)] upper_bound: f64,
     // #[values(-2.0e3, -100.0, -11.0, -5.0, -1.000001, -1.0, -0.9999999, -9.2e-2, -2e-9, 0.0, 1e-8, 9.2e-2, 0.99999, 1.0, 1.000001, 10.0, 12.0, 4.5e14)]
-    #[values(-100.0001, -100.0, -99.999, 0.9999, 1.0, 1.00001, 99.999, 100.0, 100.00001)]
+    #[values(-100.0001, -100.0, -99.999, 0.0, 0.9999, 1.0, 1.00001, 99.999, 100.0, 100.00001)]
     test_value: f64,
 ) {
     /*
        Seeing similar issues to the number_lower_bound test. The commented values are
        what should be run.
-
-       Even with this reduced set, adding "0.0" to the test_value array causes a failure
     */
     let schema = match bound_type {
         NumericBounds::Inclusive => {
@@ -353,6 +351,82 @@ fn number_upper_bound(
     };
     let test_json = json!(test_value);
     json_schema_check(&schema, &test_json, expected_pass);
+}
+
+#[test]
+fn number_upper_bound_negative_zero() {
+    let schema = &json!({"type":"number", "maximum": 0.0});
+    json_schema_check(schema, &json!(-0.0), true);
+}
+
+#[rstest]
+#[case(json!({"minimum": 0.1, "maximum": 0.15}), json!(0.1), true)]
+#[case(json!({"minimum": 0.1, "maximum": 0.15}), json!(0.12), true)]
+#[case(json!({"minimum": 0.1, "maximum": 0.15}), json!(0.15), true)]
+#[case(json!({"minimum": 0.1, "maximum": 0.15}), json!(0.09), false)]
+#[case(json!({"minimum": 0.1, "maximum": 0.15}), json!(0.16), false)]
+#[case(json!({"minimum": 1.2, "maximum": 1.25}), json!(1.2), true)]
+#[case(json!({"minimum": -0.15, "maximum": -0.1}), json!(-0.1), true)]
+#[case(json!({"maximum": 0.05}), json!(0.0), true)]
+#[case(json!({"maximum": 0.05}), json!(0), true)]
+#[case(json!({"minimum": -0.05, "maximum": 0.05}), json!(0.0), true)]
+#[case(json!({"exclusiveMinimum": 0.1, "maximum": 0.15}), json!(0.1), false)]
+#[case(json!({"exclusiveMinimum": 0, "maximum": 0.05}), json!(0), false)]
+#[case(json!({"exclusiveMinimum": 1, "maximum": 1.5}), json!(1), false)]
+#[case(json!({"exclusiveMinimum": 1, "maximum": 1.5}), json!(1.0), false)]
+#[case(json!({"exclusiveMinimum": 1, "maximum": 1.5}), json!(1.25), true)]
+fn number_limits_same_integer_part(
+    #[case] bounds: Value,
+    #[case] sample_value: Value,
+    #[case] expected_pass: bool,
+) {
+    // Bounds that share their integer part, with fewer fractional digits on the left
+    let mut schema = bounds;
+    schema["type"] = json!("number");
+    json_schema_check(&schema, &sample_value, expected_pass);
+}
+
+#[rstest]
+#[case(json!({"minimum": -0.5, "maximum": 0.5}), true)]
+#[case(json!({"minimum": -1.5, "maximum": 0}), true)]
+#[case(json!({"minimum": 0, "maximum": 2.5}), true)]
+#[case(json!({"minimum": -0.5}), true)]
+#[case(json!({"minimum": 0}), true)]
+#[case(json!({"maximum": 0.5}), true)]
+#[case(json!({"exclusiveMinimum": 0, "maximum": 2.5}), false)]
+#[case(json!({"minimum": -1.5, "exclusiveMaximum": 0}), false)]
+#[case(json!({"exclusiveMinimum": 0}), false)]
+fn number_limits_negative_zero(#[case] bounds: Value, #[case] zero_in_range: bool) {
+    // -0 equals 0, so it is valid exactly when zero is in range
+    let mut schema = bounds;
+    schema["type"] = json!("number");
+    json_schema_check(&schema, &json!(-0.0), zero_in_range);
+    json_schema_check(&schema, &json!(0.0), zero_in_range);
+}
+
+#[rstest]
+#[case(r#"{"minimum": -0}"#, true)]
+#[case(r#"{"minimum": -0.0, "maximum": 0.5}"#, true)]
+#[case(r#"{"maximum": -0}"#, true)]
+#[case(r#"{"minimum": -0.5, "maximum": -0.0}"#, true)]
+#[case(r#"{"minimum": -0, "maximum": 0}"#, true)]
+#[case(r#"{"minimum": 0, "maximum": -0}"#, true)]
+#[case(r#"{"minimum": -0.0, "maximum": -0}"#, true)]
+#[case(r#"{"exclusiveMinimum": -0, "maximum": 0.5}"#, false)]
+#[case(r#"{"minimum": -0.5, "exclusiveMaximum": -0.0}"#, false)]
+fn number_limits_negative_zero_bound(#[case] bounds: &str, #[case] zero_in_range: bool) {
+    // Parse schema text so the bound is actually written as -0 or -0.0.
+    let mut schema: Value = bounds.parse().unwrap();
+    schema["type"] = json!("number");
+    if zero_in_range {
+        // Also compile the original spelling, before serde_json normalizes -0.
+        let grammar = format!("start: %json {{\"type\":\"number\",{}", &bounds[1..]);
+        lark_str_test(&grammar, true, "-0", true);
+    }
+    for zero in ["0", "0.0", "-0", "-0.0"] {
+        let value: Value = zero.parse().unwrap();
+        json_schema_check(&schema, &value, zero_in_range);
+    }
 }
 
 #[rstest]
@@ -412,6 +486,33 @@ fn number_limits_inc_excl(#[case] sample_value: &Value) {
 fn number_limits_inc_excl_failures(#[case] sample_value: &Value) {
     let schema = &json!({"type":"number", "minimum": -100, "exclusiveMaximum": -1});
     json_schema_check(schema, sample_value, false);
+}
+
+#[rstest]
+#[case(json!({"maximum": 0.25}), json!(0.2), true)]
+#[case(json!({"maximum": 0.25}), json!(0.25), true)]
+#[case(json!({"maximum": 0.25}), json!(0.26), false)]
+#[case(json!({"maximum": 0.25}), json!(0.3), false)]
+#[case(json!({"exclusiveMaximum": 0.25}), json!(0.2), true)]
+#[case(json!({"exclusiveMaximum": 0.25}), json!(0.25), false)]
+#[case(json!({"maximum": 0.205}), json!(0.2), true)]
+#[case(json!({"maximum": 12.34}), json!(12.3), true)]
+#[case(json!({"maximum": 12.34}), json!(12.4), false)]
+#[case(json!({"maximum": 99.99}), json!(99.9), true)]
+#[case(json!({"minimum": 0.1, "maximum": 0.25}), json!(0.2), true)]
+#[case(json!({"minimum": 0, "maximum": 1.25}), json!(1.2), true)]
+#[case(json!({"minimum": -12.34}), json!(-12.3), true)]
+#[case(json!({"minimum": -12.34}), json!(-12.4), false)]
+#[case(json!({"exclusiveMinimum": -12.34}), json!(-12.3), true)]
+fn number_bound_with_more_fractional_digits(
+    #[case] bounds: Value,
+    #[case] sample_value: Value,
+    #[case] expected_pass: bool,
+) {
+    // A value that is a prefix of the bound, like 0.2 for 0.25, is still in range
+    let mut schema = bounds;
+    schema["type"] = json!("number");
+    json_schema_check(&schema, &sample_value, expected_pass);
 }
 
 #[rstest]
@@ -579,5 +680,32 @@ fn string_length_unsatisfiable() {
     json_err_test(
         &json!({"type":"string", "minLength": 2, "maxLength": 1}),
         "Unsatisfiable schema: minLength (2) is greater than maxLength (1)",
+    );
+}
+
+#[rstest]
+#[case::lower_bound(&json!("ab"), true)]
+#[case::upper_bound(&json!("abc"), true)]
+#[case::too_short(&json!("a"), false)]
+#[case::too_long(&json!("abcd"), false)]
+fn string_length_decimal_bounds(#[case] sample_value: &Value, #[case] expect_valid: bool) {
+    // A number with a zero fractional part is an integer in JSON Schema
+    let schema = &json!({"type":"string", "minLength": 2.0, "maxLength": 3.0});
+    json_schema_check(schema, sample_value, expect_valid);
+}
+
+#[rstest]
+#[case::min_length_fraction("minLength", 1.5)]
+#[case::max_length_negative("maxLength", -1.0)]
+#[case::min_items_fraction("minItems", 1.5)]
+#[case::max_items_negative("maxItems", -1.0)]
+#[case::min_properties_fraction("minProperties", 1.5)]
+#[case::max_properties_negative("maxProperties", -1.0)]
+fn non_integer_length_bounds(#[case] keyword: &str, #[case] value: f64) {
+    let mut schema = json!({});
+    schema[keyword] = json!(value);
+    json_err_test(
+        &schema,
+        &format!("Expected positive integer for '{keyword}', got {value:?}"),
     );
 }

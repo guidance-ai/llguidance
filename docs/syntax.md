@@ -31,7 +31,7 @@ You can also inline JSON schema in the lark grammar, using `%json { ... }` synta
 (it behaves like a non-terminal).
 
 For example, this defines a JSON function calling schema for Meta Llama 3.1,
-according to [their website](https://www.llama.com/docs/model-cards-and-prompt-formats/llama3_1/#json-based-tool-calling):
+according to [their documentation](https://github.com/meta-llama/llama-models/blob/main/models/llama3_1/prompt_format.md#json-based-tool-calling):
 
 ```lark
 start: TEXT | fun_call
@@ -301,9 +301,11 @@ ABC: %regex {
 }
 ```
 
-#### Future extensions
+#### Numbers
 
-Following `%regex` syntax is planned (compatible with JSON schema):
+`%regex` accepts `"type": "number"` or `"type": "integer"` with the numeric
+constraints `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, and
+`multipleOf`. These use the same numeric syntax, constraints, and limits as `%json`:
 
 ```lark
 BOUNDED_NUM: %regex {
@@ -318,6 +320,82 @@ MULT_NUM: %regex {
   "multipleOf": 10
 }
 ```
+
+Numeric `%regex` can be used in terminals and combined with other regexes using
+concatenation, `|`, `&`, and `~`. It matches the number itself without surrounding
+whitespace. `type` is required when numeric keywords are present; they cannot be
+combined with substring options. Other types and keywords are rejected.
+
+Exclusive bounds accept both numeric values and the older boolean form: for
+example, `"minimum": 0, "exclusiveMinimum": true` excludes zero.
+
+### Ordered integer ranges
+
+`%int_ranges { ... }` matches a sequence of ordered, non-overlapping integer
+intervals. Use it to select elements from a numbered list, such as lines in a
+document. Define it in a rule (a lowercase name).
+
+For example, this grammar selects up to 20 spans from a document whose lines
+are numbered 001 through 999:
+
+```lark
+start: "{\"selected_lines\":\"" selected_lines "\"}"
+selected_lines: %int_ranges {
+  "min": 1,
+  "max": 999,
+  "width": 3,
+  "separator": ",",
+  "min_ranges": 0,
+  "max_ranges": 20
+}
+```
+
+The output `{"selected_lines":"031,108-208,300-420"}` selects line 31,
+lines 108 through 208, and lines 300 through 420, with both endpoints included.
+The construct itself matches raw text, without surrounding quotes or brackets.
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `min`, `max` | Inclusive bounds on every endpoint, from 0 through 4294967295 | Required |
+| `width` | Exact decimal width from 1 through 10 with leading zeros; 0 uses ordinary decimal without leading zeros | 0 |
+| `separator` | Literal string of 1 through 16 UTF-8 bytes between intervals | `","` |
+| `min_ranges` | 0 allows an empty sequence; 1 requires at least one interval | 0 |
+| `max_ranges` | Maximum number of intervals | No explicit limit |
+
+Each interval is `start-end`, with `start <= end`, or a single number for a
+singleton. For example, `031` and `031-031` both select line 31 and count as one
+interval. The same width rules apply to both forms. Each subsequent start must
+be strictly greater than the preceding end. An empty sequence is allowed when
+`min_ranges` is 0; set both count limits to 1 to require exactly one interval.
+
+Whitespace is allowed inside the sequence only as part of `separator`.
+Surrounding `%ignore` rules do not apply within it. The separator must be
+nonempty and contain neither ASCII decimal digits nor `-`. Widths above 10 and
+separators longer than 16 UTF-8 bytes are compilation errors, as are invalid
+endpoint bounds, insufficient width, inconsistent count limits, and `min_ranges`
+values other than 0 or 1.
+
+Scanning forbids another separator when either the count limit or numeric domain
+is exhausted, including inside tokens that span several endpoints. The matcher
+checks decimal prefixes arithmetically and caches equivalent sequence positions.
+It is iterative and does not expand the sequence into recursive rules.
+The sequence is generated through token masks even when its text is uniquely
+determined. Fast-forwarding stops while this construct is active, leaving the
+model free to choose among valid tokenizations and avoiding expansion of a long
+forced sequence before the next token is sampled.
+
+Resource limits apply to the dynamic matchers as well. `initial_lexer_fuel`
+covers their construction and initialization; `step_lexer_fuel` covers mask
+computation, including matcher visits, decimal-prefix probes and cache lookups.
+Work stops between matcher operations when the budget is exhausted. Numeric
+probes examine at most ten decimal lengths; fuel may overshoot by one matcher
+operation and storage by one allocation.
+`max_lexer_states` also budgets retained interval positions and their lookup
+tables: each KiB of estimated inner storage consumes one state-budget unit, in
+addition to the outer lexer states. These are work and storage estimates, not
+strict wall-clock or allocator limits.
+
+This construct is available in Lark rules only, without JSON Schema integration.
 
 ### Grammar options
 
@@ -349,7 +427,7 @@ there is less need now for using multiple grammars, but it is still supported.
 We may add nested lark grammars in future.
 
 Inside of Lark grammar, you can reference other grammars using syntax like `@my_grammar`,
-refering to grammar with `"name": "my_grammar"` (numeric reference like `@17` are **no longer supported**).
+referring to grammar with `"name": "my_grammar"` (numeric references like `@17` are **no longer supported**).
 The top-level grammar is at index 0.
 
 You can specify temperature for subgrammar by referencing it via
@@ -414,7 +492,7 @@ Following features of Lark syntax are currently not supported:
 - templates
 - imports (other than built-in `%import common`)
 - regexes use Rust `regex` crate [syntax](https://docs.rs/regex/latest/regex/#syntax), not Python's `re` (though they are similar)
-- certain string syntax, see [issue](https://github.com/microsoft/llguidance/issues/54)
+- certain string syntax, see [issue](https://github.com/guidance-ai/llguidance/issues/54)
 
 ## Performance tips
 

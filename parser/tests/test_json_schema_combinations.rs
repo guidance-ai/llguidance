@@ -369,3 +369,13 @@ fn allof_anyof_oneof_combined() {
         json_schema_check(schema, &value, expected_pass);
     }
 }
+
+#[rstest]
+#[case::root(json!({"$schema": "http://example.com/custom-meta", "type": "integer"}))]
+#[case::subschema(json!({"allOf": [{"$schema": "http://example.com/custom-meta", "type": "integer"}]}))]
+fn unknown_meta_schema_is_rejected(#[case] schema: Value) {
+    json_err_test(
+        &schema,
+        "Unknown specification: http://example.com/custom-meta",
+    );
+}

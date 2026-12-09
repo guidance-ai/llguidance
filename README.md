@@ -1,5 +1,4 @@
 <div align="right">
-  <a href="https://github.com/guidance-ai/llguidance/issues/337"><img src="https://img.shields.io/badge/We%20Are%20Hiring!-8A2BE2"></a>
   <a href="https://discord.gg/cjPfAK43dz"><img src="https://img.shields.io/badge/Discord-Join%20Us-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
   <a href="mailto:guidanceai@microsoft.com"><img src="https://img.shields.io/badge/Email-guidanceai%40microsoft.com-0078D4?logo=microsoft-outlook&logoColor=white" alt="Email"></a>
   <img src="https://img.shields.io/badge/Hours-10am--2pm%20Pacific-gray" alt="Hours">
@@ -96,7 +95,7 @@ the mask computation times can run to tens or hundreds of milliseconds.
 
 In llguidance, the full mask computation for a typical JSON schema takes about 1.5ms (for 128k tokenizer).
 However, very often the ["slicer" optimization](./docs/optimizations.md#slicer-optimization) applies,
-and thus the avarage mask computation in [JSON Schema Bench](https://github.com/guidance-ai/jsonschemabench)
+and thus the average mask computation in [JSON Schema Bench](https://github.com/guidance-ai/jsonschemabench)
 (2.5M tokens, 10k schemas) is under 50μs,
 with less than 1% of masks taking longer than 1ms,
 and 0.001% taking longer than 10ms (but still shorter than 30ms).
@@ -113,7 +112,7 @@ check the [parser](./parser/README.md) directory.
 
 For Python bindings:
 
-- install python 3.10 or later; very likely you'll need a virtual env/conda
+- install python 3.11 or later; very likely you'll need a virtual env/conda
 - run `./scripts/install-deps.sh`
 - to build and after any changes, run `./scripts/test-guidance.sh`
 
