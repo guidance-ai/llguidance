@@ -1448,6 +1448,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "241eaef5fd12c88705a01fc1066c48c4b36e0dd4377dcdc7ec3942cea7a69956"
 
 [[package]]
+name = "llg_header_gen"
+version = "0.1.0"
+dependencies = [
+ "cbindgen",
+]
+
+[[package]]
 name = "llg_test_utils"
 version = "0.1.0"
 dependencies = [
@@ -1464,7 +1471,6 @@ name = "llguidance"
 version = "1.9.1"
 dependencies = [
  "anyhow",
- "cbindgen",
  "criterion",
  "derivre",
  "indexmap",
@@ -1483,6 +1489,13 @@ dependencies = [
  "serde_json",
  "toktrie",
  "toktrie_hf_downloader",
+]
+
+[[package]]
+name = "llguidance_c"
+version = "0.1.0"
+dependencies = [
+ "llguidance",
 ]
 
 [[package]]
