@@ -93,13 +93,14 @@ lazy_static! {
 
 #[rstest]
 #[case(&json!({"name": "Test", "values": [1, 2, 3]}))]
+// zero-fraction spellings are valid integers (#475)
+#[case(&json!({"name": "Test", "values": [1.0, 2.0]}))]
 fn object_with_array(#[case] obj: &Value) {
     json_schema_check(&OBJECT_WITH_ARRAY, obj, true);
 }
 
 #[rstest]
 #[case(&json!({"name": "Test", "values": [1, 2, "Hello"]}))]
-#[case(&json!({"name": "Test", "values": [1.0, 2.0]}))]
 #[case(&json!({"name": "Test"}))]
 #[case(&json!({"values": [1, 2, 3]}))]
 fn object_with_array_failures(#[case] obj: &Value) {
