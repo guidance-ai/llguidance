@@ -41,8 +41,9 @@ inherits = "release"
 debug = 1
 opt-level = 3
 
-# [patch.crates-io]
-# derivre = { path = "../derivre" }
+# TEMP until guidance-ai/derivre#32 lands and ships a release:
+[patch.crates-io]
+derivre = { git = "https://github.com/nol0gin/derivre", branch = "allow-solidus-escape" }
 
 [workspace.dependencies]
 toktrie = { path = "toktrie" }
