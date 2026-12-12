@@ -447,13 +447,6 @@ class GrammarParser:
 
 
 def resolve(rules: dict[str, RuleNode]) -> None:
-    def rename(r: RuleNode, name: str) -> None:
-        if name in rules:
-            raise Exception(f"Rule '{name}' already exists")
-        del rules[r.name]
-        r.name = name
-        rules[name] = r
-
     for i, r in enumerate(rules.values()):
         r.order = i
         r.alternatives = r.alternatives.simplify()
@@ -472,21 +465,27 @@ def resolve(rules: dict[str, RuleNode]) -> None:
 
     if "root" not in rules:
         raise Exception("No 'root' rule found")
-    rename(rules["root"], "start")
+    root = rules["root"]
 
     num_fix = 1
     while num_fix > 0:
         num_fix = 0
         for r in rules.values():
             if (
-                r.name != "start"
+                r is not root
                 and not r.rule_is_terminal
                 and r.alternatives.is_terminal()
             ):
                 r.rule_is_terminal = True
                 num_fix += 1
 
-    for r in list(rules.values()):
+    # References now point to rule objects. Reserve Lark's entry point before
+    # assigning names, since distinct GBNF names can normalize to the same one.
+    root.name = "start"
+    renamed = {root.name: root}
+    for r in rules.values():
+        if r is root:
+            continue
         new_name = r.name.replace("-", "_")
         # convert fooBar_Baz to foo_bar_baz
         new_name = re.sub(r"([a-z])([A-Z])", r"\1_\2", new_name).lower()
@@ -494,8 +493,14 @@ def resolve(rules: dict[str, RuleNode]) -> None:
             new_name = new_name.upper()
         else:
             new_name = new_name.lower()
-        if r.name != new_name:
-            rename(r, new_name)
+        r.name = new_name
+        suffix = 1
+        while r.name in renamed:
+            r.name = f"{new_name}_{suffix}"
+            suffix += 1
+        renamed[r.name] = r
+    rules.clear()
+    rules.update(renamed)
 
 
 def gbnf_to_lark(text: str) -> str:
@@ -524,7 +529,7 @@ def is_lark_syntax(text: str) -> bool:
     """
     Check if the text is already in Lark syntax.
     """
-    return re.search(r"(?m)^\s*(%llguidance\b|start\s*:)", text) is not None
+    return re.search(r"(?m)^\s*(%llguidance\b|start\s*:(?!:))", text) is not None
 
 
 def any_to_lark(text: str) -> str:
