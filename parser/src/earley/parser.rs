@@ -558,6 +558,16 @@ impl Scratch {
             .map(|x| x + self.row_start)
     }
 
+    // Find an item matching 'item' by rule only (ignoring start_pos), within the
+    // current working row. Used to dedup self-recursive loop items.
+    fn find_item_ignore_start(&self, item: Item) -> Option<usize> {
+        let key = item.data & 0xFFFF_FFFF;
+        self.items[self.row_start..self.row_end]
+            .iter()
+            .position(|x| x.data & 0xFFFF_FFFF == key)
+            .map(|x| x + self.row_start)
+    }
+
     #[inline(always)]
     fn add_unique(&mut self, item: Item, origin_item_idx: usize, info: &str) {
         if self.parametric {
@@ -1019,6 +1029,15 @@ impl ParserState {
 
     fn item_lhs(&self, item: &Item) -> CSymIdx {
         self.grammar.sym_idx_lhs(item.rhs_ptr())
+    }
+
+    /// Whether 'rule' is self-recursive: its LHS is the first symbol of its RHS
+    /// (the right-recursive loop form `A -> A ...`). Such items accumulate one
+    /// copy per position unless deduped.
+    fn is_self_recursive(&self, rule: RhsPtr) -> bool {
+        let lhs = self.grammar.sym_idx_lhs(rule);
+        let (rhs, _, _) = self.grammar.rule_rhs(rule);
+        rhs.first().copied() == Some(lhs)
     }
 
     #[allow(dead_code)]
@@ -1928,7 +1947,19 @@ impl ParserState {
             let sym = self.grammar.sym_data_dot(item.rhs_ptr());
             if let Some(idx) = sym.lexeme {
                 if set.contains(idx) {
-                    self.scratch.just_add_idx(item.advance_dot(), i, "scan");
+                    let scanned = item.advance_dot();
+                    // Self-recursive loop items (`A -> A ...`) accumulate one copy per
+                    // position because the dedup key includes start_pos. Both the
+                    // incomplete (`A -> A x` dot-before-x) and complete (`A -> A x`
+                    // dot-at-end) forms re-derive identically, so dedup ignoring
+                    // start_pos to bound the chart.
+                    if self.is_self_recursive(item.rhs_ptr()) {
+                        let canon = Item::new(scanned.rhs_ptr(), 0);
+                        if self.scratch.find_item_ignore_start(canon).is_some() {
+                            continue;
+                        }
+                    }
+                    self.scratch.just_add_idx(scanned, i, "scan");
                 }
             }
         }
