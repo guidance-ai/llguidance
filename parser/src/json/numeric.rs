@@ -27,14 +27,37 @@ impl Decimal {
         Decimal { coef, exp }
     }
 
-    pub fn lcm(&self, other: &Decimal) -> Decimal {
+    /// Least common multiple, used when two `multipleOf` constraints are intersected.
+    ///
+    /// The intermediate values are computed in `u128`, as scaling a coefficient to
+    /// the common exponent or multiplying two coefficients can exceed `u32`.
+    /// Fails if the result does not fit in a `Decimal`.
+    pub fn lcm(&self, other: &Decimal) -> Result<Decimal> {
         if self.coef == 0 || other.coef == 0 {
-            return Decimal::new(0, 0);
+            return Ok(Decimal::new(0, 0));
         }
-        let a = self.coef * 10u32.pow(other.exp.saturating_sub(self.exp));
-        let b = other.coef * 10u32.pow(self.exp.saturating_sub(other.exp));
-        let coef = (a * b) / gcd(a, b);
-        Decimal::new(coef, self.exp.max(other.exp))
+        let too_large = || {
+            anyhow!(
+                "Combined 'multipleOf' of {} and {} is too large",
+                self.to_f64(),
+                other.to_f64()
+            )
+        };
+        let mut exp = self.exp.max(other.exp);
+        let scale = |d: &Decimal| {
+            10u128
+                .checked_pow(exp - d.exp)
+                .and_then(|p| p.checked_mul(u128::from(d.coef)))
+        };
+        let a = scale(self).ok_or_else(too_large)?;
+        let b = scale(other).ok_or_else(too_large)?;
+        let mut coef = (a / gcd(a, b)).checked_mul(b).ok_or_else(too_large)?;
+        while exp > 0 && coef.is_multiple_of(10) {
+            coef /= 10;
+            exp -= 1;
+        }
+        let coef = u32::try_from(coef).map_err(|_| too_large())?;
+        Ok(Decimal::new(coef, exp))
     }
 
     pub fn to_f64(&self) -> f64 {
@@ -65,7 +88,7 @@ impl TryFrom<f64> for Decimal {
     }
 }
 
-fn gcd(a: u32, b: u32) -> u32 {
+fn gcd(a: u128, b: u128) -> u128 {
     if b == 0 {
         a
     } else {
@@ -1091,7 +1114,7 @@ mod test_decimal {
             let a = Decimal::try_from(a).unwrap();
             let b = Decimal::try_from(b).unwrap();
             let c = Decimal::try_from(c).unwrap();
-            assert_eq!(a.lcm(&b), c);
+            assert_eq!(a.lcm(&b).unwrap(), c);
         }
     }
 }
