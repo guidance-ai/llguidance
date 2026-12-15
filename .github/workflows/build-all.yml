@@ -1,5 +1,9 @@
 name: Build and Test All
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
   checks: write
@@ -85,11 +89,22 @@ jobs:
     name: Python ${{ matrix.python-version }}
     uses: ./.github/workflows/python-tests.yml
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.11", "3.14t"]
     with:
       python-version: ${{ matrix.python-version }}
       ref: ${{ github.event_name == 'workflow_dispatch' && inputs.commit_id || github.sha }}
+
+  # Builds the full release wheel matrix. Skipped on pull requests because it
+  # runs ~25 jobs; the daily run and pushes to main catch breakage instead.
+  wheels:
+    name: Wheels
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/build-wheels.yml
+    with:
+      ref: ${{ github.event_name == 'workflow_dispatch' && inputs.commit_id || github.sha }}
+      artifact-retention-days: 7
 
   msrv:
     name: MSRV Check

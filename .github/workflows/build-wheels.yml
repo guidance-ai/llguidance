@@ -1,0 +1,177 @@
+name: Build Wheels
+
+# Builds the sdist and every release wheel. Called by the release workflow
+# before publishing and by the daily CI so build-environment breakage is found
+# before a release. Artifacts named release-* are what the release publishes.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
+        description: 'Git ref to checkout'
+      artifact-retention-days:
+        required: false
+        type: number
+        default: 90
+        description: 'Number of days to retain build artifacts'
+
+env:
+  CARGO_TERM_COLOR: always
+  MATURIN_VERSION: 'v1.15.0'
+
+jobs:
+  sdist:
+    name: Build sdist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Build sdist
+        uses: PyO3/maturin-action@v1
+        with:
+          maturin-version: ${{ env.MATURIN_VERSION }}
+          command: sdist
+          args: --out dist
+
+      - name: Upload sdist
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-sdist
+          path: dist
+          retention-days: ${{ inputs.artifact-retention-days }}
+
+  linux:
+    name: Build Linux (${{ matrix.platform.arch }}, py${{ matrix.python.version }})
+    runs-on: ${{ matrix.platform.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            arch: x86_64
+            zig: true
+            manylinux: auto
+          # Docker on the ubuntu-26.04 image blocks networking in 32-bit glibc
+          # containers: https://github.com/actions/runner-images/issues/14790
+          - runner: ubuntu-24.04
+            target: i686-unknown-linux-gnu
+            arch: x86
+            zig: true
+            manylinux: auto
+          - runner: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            arch: aarch64
+            zig: true
+            manylinux: auto
+          - runner: ubuntu-latest
+            target: riscv64gc-unknown-linux-gnu
+            arch: riscv64
+            zig: false
+            manylinux: 2_39
+            container: 'off'
+            before-script: >-
+              sudo apt-get install -y gcc-riscv64-linux-gnu &&
+              mkdir -p ~/.cargo &&
+              printf "[target.riscv64gc-unknown-linux-gnu]\nlinker = \"riscv64-linux-gnu-gcc\"\n" >> ~/.cargo/config.toml
+        python:
+          - version: '3.12'
+            zig: true
+          - version: '3.14t'
+            zig: false
+          - version: '3.15t'
+            zig: false
+        exclude:
+          - platform:
+              arch: riscv64
+            python:
+              version: '3.14t'
+          - platform:
+              arch: riscv64
+            python:
+              version: '3.15t'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Build wheels
+        uses: PyO3/maturin-action@v1
+        with:
+          maturin-version: ${{ env.MATURIN_VERSION }}
+          target: ${{ matrix.platform.target }}
+          args: --release --out dist --compatibility pypi -i python${{ matrix.python.version }} ${{ matrix.python.zig && matrix.platform.zig && '--zig' || '' }}
+          sccache: 'true'
+          manylinux: ${{ matrix.platform.manylinux }}
+          container: ${{ matrix.platform.container || '' }}
+          before-script-linux: ${{ matrix.platform.before-script || '' }}
+
+      - name: Upload wheels
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-linux-${{ matrix.platform.arch }}-${{ matrix.python.version }}
+          path: dist
+          retention-days: ${{ inputs.artifact-retention-days }}
+
+  native:
+    name: Build ${{ matrix.platform.name }} (${{ matrix.platform.target }}, py${{ matrix.python-version }})
+    runs-on: ${{ matrix.platform.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - name: Windows
+            artifact-os: windows
+            runner: windows-latest
+            target: x64
+            python-architecture: x64
+          - name: Windows
+            artifact-os: windows
+            runner: windows-latest
+            target: x86
+            python-architecture: x86
+          - name: Windows
+            artifact-os: windows
+            runner: windows-11-arm
+            target: aarch64
+            python-architecture: arm64
+          - name: macOS
+            artifact-os: macos
+            runner: macos-15-intel
+            target: x86_64
+            python-architecture: x64
+          - name: macOS
+            artifact-os: macos
+            runner: macos-15
+            target: aarch64
+            python-architecture: arm64
+        python-version: ['3.12', '3.14t', '3.15t']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          architecture: ${{ matrix.platform.python-architecture }}
+
+      - name: Build wheels
+        uses: PyO3/maturin-action@v1
+        with:
+          maturin-version: ${{ env.MATURIN_VERSION }}
+          target: ${{ matrix.platform.target }}
+          args: --release --out dist --compatibility pypi -i python
+          sccache: 'true'
+
+      - name: Upload wheels
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-${{ matrix.platform.artifact-os }}-${{ matrix.platform.target }}-${{ matrix.python-version }}
+          path: dist
+          retention-days: ${{ inputs.artifact-retention-days }}
+
