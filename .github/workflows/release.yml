@@ -19,35 +19,11 @@ env:
 # Phase 1 — Validate
 # ===========================================================================
 jobs:
-  lint:
-    name: Lint
-    uses: ./.github/workflows/lint.yml
-    with:
-      ref: ${{ github.sha }}
-
-  rust-tests:
-    name: Rust Tests (${{ matrix.profile }})
-    uses: ./.github/workflows/rust-tests.yml
-    strategy:
-      matrix:
-        profile: [debug, release]
-    with:
-      profile: ${{ matrix.profile }}
-      ref: ${{ github.sha }}
-
-  python-tests:
-    name: Python Tests
-    uses: ./.github/workflows/python-tests.yml
-    with:
-      python-version: '3.12'
-      ref: ${{ github.sha }}
-
   validate:
-    name: End of Validation
-    runs-on: ubuntu-latest
-    needs: [lint, rust-tests, python-tests]
-    steps:
-      - run: echo "Validation complete"
+    name: Tests
+    uses: ./.github/workflows/test-suite.yml
+    with:
+      ref: ${{ github.sha }}
 
 # ===========================================================================
 # Phase 2 — Build
