@@ -1,4 +1,8 @@
-name: Build Release Artifacts
+name: Wheel Build Check
+
+# Runs the full release sdist and wheel build between releases, so runner image
+# or toolchain changes that break it are found before a release. Release builds
+# and publishes its own artifacts with build-wheels.yml and does not use these.
 
 on:
   push:
