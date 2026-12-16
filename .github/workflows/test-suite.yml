@@ -78,39 +78,15 @@ jobs:
     with:
       ref: ${{ inputs.ref }}
 
-  sdist:
-    name: Build sdist
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v6
-      with:
-        ref: ${{ inputs.ref }}
-
-    - name: Build sdist
-      uses: ./.github/actions/build-python-package
-      with:
-        command: sdist
-
   python-tests:
     name: Python ${{ matrix.python-version }}
     uses: ./.github/workflows/python-tests.yml
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # The abi3 wheel, built like the release's Python 3.12 wheel and
-          # tested on the oldest supported Python.
-          - python-version: "3.11"
-            build-python: "3.12"
-            zig: true
-          # The free-threaded wheel, built like the release's 3.14t wheel.
-          - python-version: "3.14t"
-            build-python: "3.14t"
-            zig: false
+        python-version: ["3.11", "3.14t"]
     with:
       python-version: ${{ matrix.python-version }}
-      build-python: ${{ matrix.build-python }}
-      zig: ${{ matrix.zig }}
       ref: ${{ inputs.ref }}
 
   msrv:

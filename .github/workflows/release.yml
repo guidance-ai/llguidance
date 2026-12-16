@@ -35,13 +35,6 @@ jobs:
     with:
       ref: ${{ github.sha }}
 
-  build:
-    name: End of Build
-    runs-on: ubuntu-latest
-    needs: wheels
-    steps:
-      - run: echo "Build complete"
-
 # ===========================================================================
 # Phase 3 — Publish
 # ===========================================================================
@@ -49,7 +42,7 @@ jobs:
     name: Publish to crates.io
     runs-on: ubuntu-latest
     if: github.ref_type == 'tag'
-    needs: build
+    needs: wheels
     environment: pkg
     steps:
       - uses: actions/checkout@v6
@@ -67,7 +60,7 @@ jobs:
     name: Publish to PyPI
     runs-on: ubuntu-latest
     if: github.ref_type == 'tag'
-    needs: build
+    needs: wheels
     environment: pkg
     permissions:
       id-token: write

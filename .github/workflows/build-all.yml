@@ -31,3 +31,13 @@ jobs:
     uses: ./.github/workflows/test-suite.yml
     with:
       ref: ${{ github.event_name == 'workflow_dispatch' && inputs.commit_id || github.sha }}
+
+  packages:
+    name: Packages
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-wheels.yml
+    with:
+      ref: ${{ github.event_name == 'workflow_dispatch' && inputs.commit_id || github.sha }}
+      smoke-only: ${{ github.event_name == 'pull_request' }}
+      artifact-retention-days: 7
