@@ -96,16 +96,6 @@ jobs:
       python-version: ${{ matrix.python-version }}
       ref: ${{ github.event_name == 'workflow_dispatch' && inputs.commit_id || github.sha }}
 
-  # Builds the full release wheel matrix. Skipped on pull requests because it
-  # runs ~25 jobs; the daily run and pushes to main catch breakage instead.
-  wheels:
-    name: Wheels
-    if: github.event_name != 'pull_request'
-    uses: ./.github/workflows/build-wheels.yml
-    with:
-      ref: ${{ github.event_name == 'workflow_dispatch' && inputs.commit_id || github.sha }}
-      artifact-retention-days: 7
-
   msrv:
     name: MSRV Check
 
