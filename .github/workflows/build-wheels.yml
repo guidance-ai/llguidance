@@ -106,6 +106,18 @@ jobs:
           container: ${{ matrix.platform.container || '' }}
           before-script-linux: ${{ matrix.platform.before-script || '' }}
 
+      # Only x86_64 wheels can run on these runners; other targets are cross-built.
+      - uses: actions/setup-python@v6
+        if: matrix.platform.arch == 'x86_64'
+        with:
+          python-version: ${{ matrix.python.version }}
+
+      - name: Install and import wheel
+        if: matrix.platform.arch == 'x86_64'
+        uses: ./.github/actions/check-wheel-import
+        with:
+          expect-free-threaded: ${{ endsWith(matrix.python.version, 't') }}
+
       - name: Upload wheels
         uses: actions/upload-artifact@v6
         with:
@@ -160,6 +172,11 @@ jobs:
         uses: ./.github/actions/build-python-package
         with:
           target: ${{ matrix.platform.target }}
+
+      - name: Install and import wheel
+        uses: ./.github/actions/check-wheel-import
+        with:
+          expect-free-threaded: ${{ endsWith(matrix.python-version, 't') }}
 
       - name: Upload wheels
         uses: actions/upload-artifact@v6
