@@ -7,6 +7,14 @@ on:
         required: true
         type: string
         description: 'Python version to test with'
+      build-python:
+        required: true
+        type: string
+        description: 'Python interpreter used to build the wheel, matching the release build'
+      zig:
+        required: true
+        type: boolean
+        description: 'Build with --zig, matching the release build for build-python'
       ref:
         required: true
         type: string
@@ -26,6 +34,17 @@ jobs:
       with:
         ref: ${{ inputs.ref }}
 
+    # Build the wheel exactly as build-wheels.yml builds the release's Linux
+    # x86_64 wheel, so tests run against the published artifact shape rather
+    # than an editable install.
+    - name: Build release-style wheel
+      uses: ./.github/actions/build-python-package
+      with:
+        target: x86_64-unknown-linux-gnu
+        interpreter: python${{ inputs.build-python }}
+        zig: ${{ inputs.zig }}
+        manylinux: auto
+
     - name: Setup Python
       uses: actions/setup-python@v6
       with:
@@ -34,10 +53,10 @@ jobs:
     - name: Install dependencies
       run: ./scripts/install-deps.sh
 
-    - name: Build and install llguidance
-      run: |
-        pip uninstall -y llguidance || :
-        pip install -v -e .
+    - name: Install and import wheel
+      uses: ./.github/actions/check-wheel-import
+      with:
+        expect-free-threaded: ${{ endsWith(inputs.python-version, 't') }}
 
     - name: Run mypy
       run: mypy
@@ -52,8 +71,10 @@ jobs:
           echo "python_flags=" >> "$GITHUB_OUTPUT"
         fi
 
+    # python/torch_tests is a package, so pytest's default import mode would
+    # put python/ on sys.path and import the source tree instead of the wheel.
     - name: Run torch tests
-      run: python ${{ steps.gil.outputs.python_flags }} -m pytest -v python/torch_tests/
+      run: python ${{ steps.gil.outputs.python_flags }} -m pytest -v --import-mode=importlib python/torch_tests/
 
     - name: Clone guidance
       run: git clone -b main https://github.com/guidance-ai/guidance tmp/guidance
@@ -65,15 +86,3 @@ jobs:
     - name: Run guidance tests
       run: python ${{ steps.gil.outputs.python_flags }} -m pytest -v tests/unit/test_[lgmp]*.py tests/unit/library
       working-directory: tmp/guidance
-
-    - name: Build sdist
-      run: maturin build --sdist --zig
-
-    - name: Build wheel
-      run: maturin build --zig
-
-    - name: Upload sdist and wheel artifact
-      uses: actions/upload-artifact@v6
-      with:
-        name: wheels-${{ inputs.python-version }}
-        path: target/wheels/*

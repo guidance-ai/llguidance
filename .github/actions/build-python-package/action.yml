@@ -1,0 +1,58 @@
+name: Build Python package
+description: >-
+  Build the llguidance sdist or a wheel with the Maturin version and flags used
+  for releases. Shared by the release wheel matrix (build-wheels.yml) and the
+  test suite, so pull requests build packages the same way releases do.
+
+inputs:
+  command:
+    description: "'build' for a wheel or 'sdist' for a source distribution"
+    required: false
+    default: build
+  target:
+    description: 'Target passed to PyO3/maturin-action'
+    required: false
+    default: ''
+  interpreter:
+    description: 'Python interpreter passed to maturin with -i'
+    required: false
+    default: python
+  zig:
+    description: "Link with zig ('true' or 'false')"
+    required: false
+    default: 'false'
+  manylinux:
+    description: 'manylinux setting passed to PyO3/maturin-action'
+    required: false
+    default: ''
+  container:
+    description: 'container setting passed to PyO3/maturin-action'
+    required: false
+    default: ''
+  before-script-linux:
+    description: 'before-script-linux passed to PyO3/maturin-action'
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Build sdist
+      if: inputs.command == 'sdist'
+      uses: PyO3/maturin-action@v1
+      with:
+        maturin-version: v1.15.0
+        command: sdist
+        args: --out dist
+
+    - name: Build wheel
+      if: inputs.command == 'build'
+      uses: PyO3/maturin-action@v1
+      with:
+        maturin-version: v1.15.0
+        target: ${{ inputs.target }}
+        args: --release --out dist --compatibility pypi -i ${{ inputs.interpreter }} ${{ inputs.zig == 'true' && '--zig' || '' }}
+        sccache: 'true'
+        manylinux: ${{ inputs.manylinux }}
+        container: ${{ inputs.container }}
+        before-script-linux: ${{ inputs.before-script-linux }}

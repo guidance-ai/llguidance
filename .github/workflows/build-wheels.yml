@@ -19,7 +19,6 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  MATURIN_VERSION: 'v1.15.0'
 
 jobs:
   sdist:
@@ -31,11 +30,9 @@ jobs:
           ref: ${{ inputs.ref }}
 
       - name: Build sdist
-        uses: PyO3/maturin-action@v1
+        uses: ./.github/actions/build-python-package
         with:
-          maturin-version: ${{ env.MATURIN_VERSION }}
           command: sdist
-          args: --out dist
 
       - name: Upload sdist
         uses: actions/upload-artifact@v6
@@ -100,12 +97,11 @@ jobs:
           ref: ${{ inputs.ref }}
 
       - name: Build wheels
-        uses: PyO3/maturin-action@v1
+        uses: ./.github/actions/build-python-package
         with:
-          maturin-version: ${{ env.MATURIN_VERSION }}
           target: ${{ matrix.platform.target }}
-          args: --release --out dist --compatibility pypi -i python${{ matrix.python.version }} ${{ matrix.python.zig && matrix.platform.zig && '--zig' || '' }}
-          sccache: 'true'
+          interpreter: python${{ matrix.python.version }}
+          zig: ${{ matrix.python.zig && matrix.platform.zig }}
           manylinux: ${{ matrix.platform.manylinux }}
           container: ${{ matrix.platform.container || '' }}
           before-script-linux: ${{ matrix.platform.before-script || '' }}
@@ -161,12 +157,9 @@ jobs:
           architecture: ${{ matrix.platform.python-architecture }}
 
       - name: Build wheels
-        uses: PyO3/maturin-action@v1
+        uses: ./.github/actions/build-python-package
         with:
-          maturin-version: ${{ env.MATURIN_VERSION }}
           target: ${{ matrix.platform.target }}
-          args: --release --out dist --compatibility pypi -i python
-          sccache: 'true'
 
       - name: Upload wheels
         uses: actions/upload-artifact@v6
