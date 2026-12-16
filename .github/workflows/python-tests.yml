@@ -65,3 +65,15 @@ jobs:
     - name: Run guidance tests
       run: python ${{ steps.gil.outputs.python_flags }} -m pytest -v tests/unit/test_[lgmp]*.py tests/unit/library
       working-directory: tmp/guidance
+
+    - name: Build sdist
+      run: maturin build --sdist --zig
+
+    - name: Build wheel
+      run: maturin build --zig
+
+    - name: Upload sdist and wheel artifact
+      uses: actions/upload-artifact@v6
+      with:
+        name: wheels-${{ inputs.python-version }}
+        path: target/wheels/*
