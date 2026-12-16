@@ -45,6 +45,12 @@ runs:
         command: sdist
         args: --out dist
 
+    - name: Save Rust compiler wrapper
+      if: inputs.command == 'build'
+      id: rustc-wrapper
+      shell: bash
+      run: printf 'value=%s\n' "${RUSTC_WRAPPER-}" >> "$GITHUB_OUTPUT"
+
     - name: Build wheel
       if: inputs.command == 'build'
       uses: PyO3/maturin-action@v1
@@ -56,3 +62,12 @@ runs:
         manylinux: ${{ inputs.manylinux }}
         container: ${{ inputs.container }}
         before-script-linux: ${{ inputs.before-script-linux }}
+
+    # maturin-action exports RUSTC_WRAPPER=sccache even when sccache is only
+    # available inside the build container.
+    - name: Restore Rust compiler wrapper
+      if: always() && steps.rustc-wrapper.outcome == 'success'
+      shell: bash
+      env:
+        SAVED_RUSTC_WRAPPER: ${{ steps.rustc-wrapper.outputs.value }}
+      run: printf 'RUSTC_WRAPPER=%s\n' "$SAVED_RUSTC_WRAPPER" >> "$GITHUB_ENV"
