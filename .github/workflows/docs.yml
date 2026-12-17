@@ -4,12 +4,12 @@ permissions:
   contents: read
 
 on:
-  pull_request:
-    branches: [ "main" ]
-  workflow_dispatch:
-  schedule:
-    # Every Monday at 08:00 UTC
-    - cron: '0 8 * * 1'
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
+        description: 'Git ref to checkout'
 
 env:
   CARGO_TERM_COLOR: always
@@ -24,6 +24,8 @@ jobs:
     steps:
     - name: Checkout repo
       uses: actions/checkout@v6
+      with:
+        ref: ${{ inputs.ref }}
 
     - name: Build documentation
       run: cargo doc --workspace --exclude llguidance_py --no-deps --all-features --locked

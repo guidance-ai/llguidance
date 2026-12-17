@@ -1,0 +1,107 @@
+name: Test Suite
+
+# Every check that must pass before a commit is considered good. Called by
+# Build and Test All (pull requests, main, daily) and by Release before it
+# builds and publishes, so a release is validated exactly like main.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
+        description: 'Git ref to checkout'
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: Lint
+    uses: ./.github/workflows/lint.yml
+    with:
+      ref: ${{ inputs.ref }}
+
+  docs:
+    name: Docs
+    uses: ./.github/workflows/docs.yml
+    with:
+      ref: ${{ inputs.ref }}
+
+  rust-tests:
+    name: Rust Tests (${{ matrix.profile }})
+    uses: ./.github/workflows/rust-tests.yml
+    strategy:
+      matrix:
+        profile: [debug, release]
+    with:
+      profile: ${{ matrix.profile }}
+      ref: ${{ inputs.ref }}
+
+  sample-parser:
+    name: Sample Parser (${{ matrix.profile }})
+    uses: ./.github/workflows/sample-parser-tests.yml
+    strategy:
+      matrix:
+        profile: [debug, release]
+    with:
+      profile: ${{ matrix.profile }}
+      ref: ${{ inputs.ref }}
+
+  c-sample:
+    name: C Sample
+    uses: ./.github/workflows/c-sample.yml
+    with:
+      ref: ${{ inputs.ref }}
+
+  c-ffi-tests:
+    name: C FFI Tests
+    uses: ./.github/workflows/c-ffi-tests.yml
+    with:
+      ref: ${{ inputs.ref }}
+
+  lark-tests:
+    name: Lark Tests
+    uses: ./.github/workflows/lark-tests.yml
+    with:
+      ref: ${{ inputs.ref }}
+
+  maskbench:
+    name: MaskBench
+    uses: ./.github/workflows/maskbench.yml
+    with:
+      ref: ${{ inputs.ref }}
+
+  json-schema-test-suite:
+    name: JSON Schema Test Suite
+    uses: ./.github/workflows/json-schema-tests.yml
+    with:
+      ref: ${{ inputs.ref }}
+
+  python-tests:
+    name: Python ${{ matrix.python-version }}
+    uses: ./.github/workflows/python-tests.yml
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.14t"]
+    with:
+      python-version: ${{ matrix.python-version }}
+      ref: ${{ inputs.ref }}
+
+  msrv:
+    name: MSRV Check
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        ref: ${{ inputs.ref }}
+
+    - name: Set up Rust
+      uses: dtolnay/rust-toolchain@1.87.0
+      with:
+        components: clippy
+
+    - name: Build parser
+      run: cargo build --verbose --locked
+      working-directory: parser
