@@ -26,8 +26,13 @@ jobs:
       run: sudo apt-get update && sudo apt-get install -y libboost-test-dev
 
     - name: Build llguidance (release)
-      run: cargo build --release
-      working-directory: c
+      run: cargo build --release -p llguidance_c
+
+    - name: Test downstream C consumer with pinned Cargo
+      run: cargo test --release -p llguidance_c_consumer_tests
+
+    - name: Test downstream C consumer with current stable Cargo
+      run: cargo +stable test --release -p llguidance_c_consumer_tests
 
     - name: Remove shared libs to force static linking
       run: rm -f target/release/libllguidance.so target/release/libllguidance.dylib

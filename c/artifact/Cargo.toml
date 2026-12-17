@@ -1,0 +1,20 @@
+[package]
+name = "llguidance_c"
+version = "0.1.0"
+edition = "2021"
+publish = false
+rust-version.workspace = true
+
+[lib]
+name = "llguidance"
+crate-type = ["staticlib", "cdylib"]
+doc = false
+test = false
+doctest = false
+
+[features]
+default = ["rayon"]
+rayon = ["llguidance_c_impl/rayon"]
+
+[dependencies]
+llguidance_c_impl = { path = "..", default-features = false }

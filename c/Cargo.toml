@@ -1,14 +1,10 @@
 [package]
-name = "llguidance_c"
+name = "llguidance_c_impl"
 version = "0.1.0"
 edition = "2021"
 publish = false
 rust-version.workspace = true
-
-[lib]
-name = "llguidance"
-crate-type = ["staticlib", "cdylib"]
-doc = false
+links = "llguidance"
 
 [features]
 default = ["rayon"]

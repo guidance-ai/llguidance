@@ -49,7 +49,7 @@ The internal format is most powerful (though Lark-like format is catching up, an
 
 The library can be used from:
 - [Rust](./parser/README.md), [sample](./sample_parser/src/minimal.rs)
-- [C and C++](./c/llguidance.h), [sample](./c_sample/c_sample.cpp)
+- [C and C++](./c/README.md), [sample](./c_sample/c_sample.cpp)
 - [Python](./python/llguidance/_lib.pyi)
 
 ## Integrations
@@ -107,8 +107,8 @@ Thus, with 16 cores and a 10ms forward pass, llguidance can handle batch sizes u
 
 - [install rust](https://www.rust-lang.org/tools/install); 1.87 or later
 
-If you just need the C or Rust library (`llguidance`), 
-check the [parser](./parser/README.md) directory.
+For the Rust parser library, see [parser](./parser/README.md). For the C API,
+see [c](./c/README.md).
 
 For Python bindings:
 

@@ -21,7 +21,7 @@ find_library(LLG_LIBRARY
     NO_DEFAULT_PATH
 )
 if(NOT LLG_LIBRARY)
-    message(FATAL_ERROR "libllguidance not found in ${LLG_LIB_DIR}. Run 'cargo build --release' in the 'c' directory first.")
+    message(FATAL_ERROR "libllguidance not found in ${LLG_LIB_DIR}. Run 'cargo build --release -p llguidance_c' first.")
 endif()
 
 # Test data directory

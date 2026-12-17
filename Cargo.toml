@@ -1,6 +1,8 @@
 [workspace]
 members = [
     "c",
+    "c/artifact",
+    "c_consumer_tests",
     "python_ext",
     "parser",
     "sample_parser",
@@ -16,6 +18,7 @@ members = [
 # just exclude python_ext since it doesn't build without maturin
 default-members = [
     "c",
+    "c/artifact",
     "parser",
     "sample_parser",
     "json_stats",
@@ -52,3 +55,4 @@ toktrie_hf_tokenizers = { path = "toktrie_hf_tokenizers" }
 toktrie_hf_downloader = { path = "toktrie_hf_downloader" }
 toktrie_tiktoken = { path = "toktrie_tiktoken" }
 rand = "0.9"
+cc = { version = "1.12.0", default-features = false }
