@@ -139,7 +139,7 @@ impl Debug for GrammarWithLexer {
 // contextual: Option<bool>,
 
 // /// It lists the allowed escape sequences, typically one of:
-// /// "nrbtf\\\"u" - to allow all JSON escapes, including \u00XX for control characters
+// /// "nrbtf\\\"u/" - to allow all JSON escapes, including \u00XX for control characters and the solidus escape \/
 // ///     this is the default
 // /// "nrbtf\\\"" - to disallow \u00XX control characters
 // /// "nrt\\\"" - to also disallow unusual escapes (\f and \b)

@@ -582,8 +582,7 @@ dependencies = [
 [[package]]
 name = "derivre"
 version = "0.3.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2a4fbc4bbc70b71fbf8f4d9270006e8b238b91c6179f8aad06b6d25589494347"
+source = "git+https://github.com/nol0gin/derivre?branch=allow-solidus-escape#aa802451f49689c7b3a0cf42917f6015e18b9fd9"
 dependencies = [
  "ahash",
  "anyhow",

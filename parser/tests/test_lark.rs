@@ -2093,3 +2093,24 @@ fn test_lark_hex_escape() {
     // a malformed \xZZ (non-hex digits) must be rejected at grammar-compile time.
     lark_err_test(r#"start: "\xZZ""#, "lexer error");
 }
+
+/// `\/` (escaped solidus) is valid per RFC 8259 §7; opt-in via json_allowed_escapes.
+/// See https://github.com/guidance-ai/llguidance/issues/463
+#[test]
+fn test_json_solidus_escape_opt_in() {
+    lark_str_test_many(
+        r#"start: %json {
+            "type": "string",
+            "x-guidance": { "json_allowed_escapes": "n/" }
+        }"#,
+        &[r#""a/b""#, r#""a\/b""#, r#""\/""#],
+        &[],
+    );
+    lark_str_test_many(
+        r#"start: %json {
+            "type": "string"
+        }"#,
+        &[r#""a/b""#],
+        &[r#""a\/b""#],
+    );
+}

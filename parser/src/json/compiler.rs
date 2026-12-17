@@ -808,6 +808,8 @@ impl Compiler {
                 match escape {
                     'u' => allow_unicode_escapes = true,
                     '\\' => short_escapes.push_str(r"\\"),
+                    // RFC 8259 §7: `\/` is a valid spelling of `/`
+                    '/' => short_escapes.push('/'),
                     '"' | 'b' | 'f' | 'n' | 'r' | 't' => short_escapes.push(escape),
                     _ => bail!("invalid escape character in allowed_escapes: {escape}"),
                 }
