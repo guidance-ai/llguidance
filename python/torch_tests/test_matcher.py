@@ -224,6 +224,21 @@ def test_compute_bitmask_size_and_contents(vocab_size: int, mask_bytes: int, con
     assert int.from_bytes(mask, "little") == sum(1 << token for token in allowed)
 
 
+
+def test_bitmask_fails_closed_when_mask_computation_errors() -> None:
+    m = LLMatcher(
+        tokenizer(),
+        'start: /[a-z]+/',
+        log_level=0,
+        limits=LLParserLimits(step_lexer_fuel=0),
+    )
+    assert not m.is_error()
+    mask = m.compute_bitmask()
+    assert m.is_error()
+    assert m.stop_reason() == "InternalError"
+    assert int.from_bytes(mask, "little") == 0
+
+
 def test_par_errors() -> None:
     t = tokenizer()
     exec = llguidance.LLExecutor()

@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use llguidance::{
-    api::TopLevelGrammar,
+    api::{StopReason, TopLevelGrammar},
     toktrie::{
         ApproximateTokEnv, InferenceCapabilities, TokEnv, TokEnvWithTrie, TokRxInfo, TokTrie,
     },
@@ -326,6 +326,39 @@ fn test_int_ranges_mask_fuel() {
             );
         }
     }
+}
+
+/// An error state must not fall back to an EOS-only mask.
+#[test]
+fn test_mask_or_eos_fails_closed_after_lexer_error() {
+    let tokens = (0..1000).map(|n| format!("{n:03}")).collect::<Vec<_>>();
+    let mut factory = factory(&tokens.iter().map(String::as_str).collect::<Vec<_>>(), &[]);
+    let choices = (1..=100)
+        .map(|count| {
+            format!(
+                "%int_ranges {}",
+                json!({"min":0,"max":999,"width":3,"max_ranges":count})
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" | ");
+    let grammar = format!("start: ranges \"!\"\nranges: {choices}");
+    factory.limits_mut().step_lexer_fuel = 64;
+    let mut parser = factory
+        .create_parser(TopLevelGrammar::from_lark(grammar))
+        .unwrap();
+    parser.start_without_prompt();
+    for byte in b"031-" {
+        parser.consume_token(u32::from(*byte)).unwrap();
+    }
+    let err = parser.compute_mask().unwrap_err().to_string();
+    assert!(err.contains("too many expressions"), "{err}");
+    assert_eq!(parser.stop_reason(), StopReason::LexerTooComplex);
+    let mut matcher = Matcher::new(Ok(parser));
+    assert!(
+        matcher.compute_mask_or_eos().is_err(),
+        "error state must not return an EOS mask"
+    );
 }
 
 /// Many overlapping lexemes can keep the outer DFA small while retaining large
