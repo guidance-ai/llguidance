@@ -4,10 +4,12 @@ All notable changes to this project will be documented in this file. Dates are d
 
 If a release doesn't introduce any interesting changes (build fixes etc.), it's skipped.
 
-#### Unreleased
+#### [v1.11.0](https://github.com/guidance-ai/llguidance/compare/v1.10.1...v1.11.0) 2026-12-17
 
-- **Breaking (C/C++ FFI):** The `llguidance_c` crate, which builds `libllguidance`, moved to `c/artifact/`. Build it from the repository root with `cargo build --release -p llguidance_c`; running `cargo build` inside `c/` no longer produces the library. `llguidance.h` stays in `c/` and is no longer copied into `target/<profile>/`.
-- Rust crates that call the C API from C or C++ code, or include it in a C library they build, can depend on the new `llguidance_c_impl` crate. It links the `llg_*` functions and provides the header's directory to their build scripts as `DEP_LLGUIDANCE_INCLUDE`. See [`c/README.md`](./c/README.md).
+- **Breaking (C/C++ FFI):** Build `libllguidance` from the repository root with `cargo build --release -p llguidance_c`; its crate moved to `c/artifact/` [`#498`](https://github.com/guidance-ai/llguidance/pull/498)
+  - `llguidance.h` is no longer copied into `target/<profile>/`. Add `c/` to your include path; the header lives there.
+- Add the `llguidance_c_impl` crate for Rust crates that call the C API from C or C++ code, or include it in a C library they build [`#498`](https://github.com/guidance-ai/llguidance/pull/498)
+  - It links the `llg_*` functions and provides the header's directory to dependent build scripts as `DEP_LLGUIDANCE_INCLUDE`. See [`c/README.md`](./c/README.md).
 
 #### [v1.10.0](https://github.com/guidance-ai/llguidance/compare/v1.9.1...v1.10.0) 2026-12-15
 
