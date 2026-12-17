@@ -1,4 +1,4 @@
-name: Release Crate & Wheels
+name: Release
 
 on:
   push:
@@ -16,10 +16,10 @@ env:
   PYTHON_VERSION: '3.12'
 
 # ===========================================================================
-# Phase 1 — Validate
+# Phase 1 — Test
 # ===========================================================================
 jobs:
-  validate:
+  tests:
     name: Tests
     uses: ./.github/workflows/test-suite.yml
     with:
@@ -28,10 +28,10 @@ jobs:
 # ===========================================================================
 # Phase 2 — Build
 # ===========================================================================
-  wheels:
-    name: Wheels
-    needs: validate
-    uses: ./.github/workflows/build-wheels.yml
+  packages:
+    name: Packages
+    needs: tests
+    uses: ./.github/workflows/build-packages.yml
     with:
       ref: ${{ github.sha }}
 
@@ -42,7 +42,7 @@ jobs:
     name: Publish to crates.io
     runs-on: ubuntu-latest
     if: github.ref_type == 'tag'
-    needs: wheels
+    needs: packages
     environment: pkg
     steps:
       - uses: actions/checkout@v6
@@ -60,7 +60,7 @@ jobs:
     name: Publish to PyPI
     runs-on: ubuntu-latest
     if: github.ref_type == 'tag'
-    needs: wheels
+    needs: packages
     environment: pkg
     permissions:
       id-token: write
