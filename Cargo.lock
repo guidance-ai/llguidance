@@ -1495,6 +1495,21 @@ dependencies = [
 name = "llguidance_c"
 version = "0.1.0"
 dependencies = [
+ "llguidance_c_impl",
+]
+
+[[package]]
+name = "llguidance_c_consumer_tests"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "llguidance_c_impl",
+]
+
+[[package]]
+name = "llguidance_c_impl"
+version = "0.1.0"
+dependencies = [
  "llguidance",
 ]
 
