@@ -4,7 +4,6 @@ use std::ops::DerefMut;
 
 use anyhow::Result;
 use llguidance::api::GrammarInit;
-use llguidance::api::StopReason;
 use llguidance::api::TopLevelGrammar;
 use llguidance::toktrie::{InferenceCapabilities, SimpleVob, TokEnv, TokenId};
 use llguidance::{json_merge, Logger, Matcher, ParserFactory};
@@ -265,30 +264,17 @@ impl LLMatcher {
         }
     }
 
-    fn eos_token_set(&self) -> SimpleVob {
-        self.tok_env.tok_trie().eos_token_set()
-    }
-
     fn empty_token_set(&self) -> SimpleVob {
         self.tok_env.tok_trie().alloc_token_set()
     }
 
     fn compute_mask_or_eos(&mut self) -> SimpleVob {
-        match self.inner.stop_reason() {
-            StopReason::NotStopped => self
-                .inner
-                .compute_mask()
-                .unwrap_or_else(|_| self.empty_token_set()),
-            StopReason::EndOfSentence
-            | StopReason::NoExtension
-            | StopReason::NoExtensionBias
-            | StopReason::MaxTokensTotal
-            | StopReason::MaxTokensParser => self.eos_token_set(),
-            StopReason::InternalError
-            | StopReason::LexerTooComplex
-            | StopReason::ParserTooComplex
-            | StopReason::Cancelled => self.empty_token_set(),
-        }
+        self.compute_mask_or_eos_strict()
+            .unwrap_or_else(|_| self.empty_token_set())
+    }
+
+    fn compute_mask_or_eos_strict(&mut self) -> Result<SimpleVob> {
+        self.inner.compute_mask_or_eos()
     }
 
     fn consume_token_inner(&mut self, sampled_token: TokenId) -> bool {
@@ -516,13 +502,13 @@ impl LLMatcher {
         Ok(())
     }
 
-    fn compute_logit_bias(&mut self, py: Python<'_>) -> Cow<'_, [u8]> {
-        py.detach(|| {
-            let m = self.compute_mask_or_eos();
-            let mut res = vec![0u8; m.len()];
-            m.iter_set_entries(|i| res[i] = 200);
-            Cow::Owned(res)
-        })
+    fn compute_logit_bias(&mut self, py: Python<'_>) -> PyResult<Cow<'_, [u8]>> {
+        let m = py
+            .detach(|| self.compute_mask_or_eos_strict())
+            .map_err(val_error)?;
+        let mut res = vec![0u8; m.len()];
+        m.iter_set_entries(|i| res[i] = 200);
+        Ok(Cow::Owned(res))
     }
 
     fn compute_bitmask(&mut self, py: Python<'_>) -> Cow<'_, [u8]> {

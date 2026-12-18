@@ -239,6 +239,20 @@ def test_bitmask_fails_closed_when_mask_computation_errors() -> None:
     assert int.from_bytes(mask, "little") == 0
 
 
+def test_logit_bias_propagates_mask_computation_error() -> None:
+    m = LLMatcher(
+        tokenizer(),
+        'start: /[a-z]+/',
+        log_level=0,
+        limits=LLParserLimits(step_lexer_fuel=0),
+    )
+    assert not m.is_error()
+    with pytest.raises(ValueError):
+        m.compute_logit_bias()
+    assert m.is_error()
+    assert m.stop_reason() == "InternalError"
+
+
 def test_par_errors() -> None:
     t = tokenizer()
     exec = llguidance.LLExecutor()
