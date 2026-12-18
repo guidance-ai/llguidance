@@ -204,7 +204,7 @@ class GrammarParser:
             return all(ch in "0123456789abcdefABCDEF" for ch in s)
 
         if pos.current() == "\\":
-            if not pos.peek(2)[1]:
+            if len(pos.peek(2)) < 2:
                 raise GbnfToLarkError(pos, "Incomplete escape sequence")
             pos = pos.advance()
             c = pos.current()
