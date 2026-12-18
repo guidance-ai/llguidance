@@ -1,4 +1,4 @@
-name: Build and Test All
+name: CI
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
@@ -36,7 +36,7 @@ jobs:
     name: Packages
     permissions:
       contents: read
-    uses: ./.github/workflows/build-wheels.yml
+    uses: ./.github/workflows/build-packages.yml
     with:
       ref: ${{ github.event_name == 'workflow_dispatch' && inputs.commit_id || github.sha }}
       smoke-only: ${{ github.event_name == 'pull_request' }}

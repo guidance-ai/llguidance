@@ -28,6 +28,7 @@ env:
 
 jobs:
   code-cov-rust:
+    name: Rust coverage
     runs-on: ubuntu-latest
 
     steps:
@@ -67,6 +68,7 @@ jobs:
         path: target/debug/coverage/
 
   code-cov-python:
+    name: Python coverage
     runs-on: ubuntu-latest
 
     steps:

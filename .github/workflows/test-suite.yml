@@ -1,8 +1,8 @@
 name: Test Suite
 
 # Every check that must pass before a commit is considered good. Called by
-# Build and Test All (pull requests, main, daily) and by Release before it
-# builds and publishes, so a release is validated exactly like main.
+# CI (pull requests, main, daily) and by Release before it builds and
+# publishes, so a release is validated exactly like main.
 
 on:
   workflow_call:
@@ -105,3 +105,33 @@ jobs:
     - name: Build parser
       run: cargo build --verbose --locked
       working-directory: parser
+
+  # Single job that summarizes the suite. Workflows that call this one depend
+  # on its result as a whole, and the workflow graph shows one exit point.
+  all-tests-passed:
+    name: All tests passed
+    if: always()
+    needs:
+      - lint
+      - docs
+      - rust-tests
+      - sample-parser
+      - c-sample
+      - c-ffi-tests
+      - lark-tests
+      - maskbench
+      - json-schema-test-suite
+      - python-tests
+      - msrv
+    runs-on: ubuntu-latest
+    steps:
+    - name: Require every test job to succeed
+      env:
+        RESULTS: ${{ join(needs.*.result, ' ') }}
+      run: |
+        for result in $RESULTS; do
+          if [ "$result" != success ]; then
+            echo "A test job finished with result: $result"
+            exit 1
+          fi
+        done

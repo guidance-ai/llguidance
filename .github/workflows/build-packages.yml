@@ -1,4 +1,4 @@
-name: Build Wheels
+name: Build packages
 
 # Builds the source distribution and either the full release wheel matrix or
 # one Linux abi3 wheel for the pull-request smoke check.
@@ -26,7 +26,7 @@ env:
 
 jobs:
   sdist:
-    name: Build sdist
+    name: Source distribution
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -48,7 +48,7 @@ jobs:
           retention-days: ${{ inputs.artifact-retention-days }}
 
   wheels:
-    name: Build ${{ matrix.platform.name }} (${{ matrix.platform.arch }}, py${{ matrix.python-version }})
+    name: Wheel ${{ matrix.platform.name }} (${{ matrix.platform.arch }}, py${{ matrix.python-version }})
     runs-on: ${{ matrix.platform.runner }}
     strategy:
       fail-fast: false
@@ -193,3 +193,22 @@ jobs:
           name: release-${{ matrix.platform.os }}-${{ matrix.platform.arch }}-${{ matrix.python-version }}
           path: dist
           retention-days: ${{ inputs.artifact-retention-days }}
+
+  # Single job that summarizes the build. Workflows that call this one depend
+  # on its result as a whole, and the workflow graph shows one exit point.
+  all-packages-built:
+    name: All packages built
+    if: always()
+    needs: [sdist, wheels]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every build job to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "A build job finished with result: $result"
+              exit 1
+            fi
+          done
