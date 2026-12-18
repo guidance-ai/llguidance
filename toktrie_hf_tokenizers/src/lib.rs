@@ -214,16 +214,14 @@ impl ByteTokenizer {
                     bytes.insert(0, TokTrie::SPECIAL_TOKEN_MARKER);
                     bytes
                 } else if is_byte_fallback {
-                    if tok_name.len() == 6 && tok_name.starts_with("<0x") && tok_name.ends_with(">")
-                    {
-                        // parse hex number from tok_name
-                        let hex_str = &tok_name[3..5];
-                        let byte = u8::from_str_radix(hex_str, 16).unwrap();
-                        vec![byte]
-                    } else {
-                        assert!(!tok_name.starts_with("<0x"));
-                        let tok_name = tok_name.replace(space_ch, " ");
-                        tok_name.as_bytes().to_vec()
+                    let byte = tok_name
+                        .strip_prefix("<0x")
+                        .and_then(|s| s.strip_suffix('>'))
+                        .filter(|s| s.len() == 2)
+                        .and_then(|s| u8::from_str_radix(s, 16).ok());
+                    match byte {
+                        Some(byte) => vec![byte],
+                        None => tok_name.replace(space_ch, " ").into_bytes(),
                     }
                 } else if is_byte_level {
                     let bytes: Result<Vec<u8>> = tok_name
@@ -414,6 +412,18 @@ mod tests {
             "merges": []
         }
     }"#;
+
+    #[test]
+    fn byte_fallback_preserves_literal_marker_like_tokens() {
+        let mut json: serde_json::Value = serde_json::from_str(MINIMAL_TOKENIZER_JSON).unwrap();
+        json["decoder"] = serde_json::json!({"type": "ByteFallback"});
+        json["model"]["vocab"] = serde_json::json!({"<0xFF>": 0, "<0xGG>": 1, "<0x1>": 2});
+        let hf = Tokenizer::from_str(&json.to_string()).unwrap();
+        let bt = ByteTokenizer::from_tokenizer(hf).unwrap();
+        assert_eq!(bt.token_bytes[0], [0xff]);
+        assert_eq!(bt.token_bytes[1], b"<0xGG>");
+        assert_eq!(bt.token_bytes[2], b"<0x1>");
+    }
 
     #[test]
     fn tokenize_special_respects_toktrie_specials() {
