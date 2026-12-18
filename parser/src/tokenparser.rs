@@ -840,6 +840,12 @@ impl TokenParser {
         );
     }
 
+    // Compiled GrammarInit::Internal carries no outer generation policy.
+    // Preserve an explicit factory request cap without changing parser fuel.
+    pub(crate) fn limit_max_tokens_total(&mut self, limit: usize) {
+        self.max_tokens_total = self.max_tokens_total.min(limit);
+    }
+
     pub fn temperature(&self) -> Option<f32> {
         self.parser.temperature()
     }
