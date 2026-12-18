@@ -87,6 +87,25 @@ def check_grammar(grm: str, passing: List[str], failing: List[str]) -> None:
         check_one_grammar(grm, s, False)
 
 
+@pytest.mark.parametrize(
+    "source, passing, failing",
+    [
+        ('root ::= start\nstart ::= "yes"', ["yes"], ["no"]),
+        (
+            'root ::= start start-1\nstart ::= "a" start | "b"\nstart-1 ::= "c" start-1 | "d"',
+            ["bd", "aabccd"], ["bcx", "dc", "FINAL_REJECT:b"],
+        ),
+        ('root ::= foo-bar fooBar\nfoo-bar ::= "x"\nfooBar ::= "y"', ["xy"], ["xx", "yx"]),
+    ],
+)
+def test_gbnf_rule_name_collisions(source: str, passing: List[str], failing: List[str]) -> None:
+    check_grammar(grammar_from("gbnf", source), passing, failing)
+
+
+def test_gbnf_lark_passthrough() -> None:
+    check_grammar(grammar_from("gbnf", 'start: "yes"'), ["yes"], ["no"])
+
+
 @pytest.mark.parametrize("character_class", [False, True], ids=["literal", "class"])
 @pytest.mark.parametrize(
     "spelling, expected",
