@@ -70,7 +70,9 @@ fn number_errors_match_json(#[case] schema: Value, #[case] error: &str) {
 }
 
 #[rstest]
-#[case::excluded(r#"%regex {"type": "integer", "minimum": 1, "maximum": 7} & ~/7/"#, &["1", "6"], &["7", "0"])]
+// "7" is only rejected at the end now: the prefix "7" can extend to "7.0",
+// a zero-fraction spelling of 7 that is not the whole string "7" (#475)
+#[case::excluded(r#"%regex {"type": "integer", "minimum": 1, "maximum": 7} & ~/7/"#, &["1", "6"], &["FINAL_REJECT:7", "0"])]
 #[case::concatenated(r#""(" %regex {"type": "number", "maximum": 1} ")""#, &["(0.5)", "(-3)"], &["(2)", "FINAL_REJECT:(0.5"])]
 fn numbers_are_terminals(#[case] terminal: &str, #[case] valid: &[&str], #[case] invalid: &[&str]) {
     lark_str_test_many_quiet(&format!("start: VALUE\nVALUE: {terminal}"), valid, invalid);

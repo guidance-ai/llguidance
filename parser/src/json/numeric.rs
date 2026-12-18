@@ -121,6 +121,11 @@ fn json_int(num: &NumberSchema) -> Result<RegexAst> {
     if minimum.is_none_or(|min| min <= 0) && maximum.is_none_or(|max| max >= 0) {
         ast = RegexAst::Or(vec![ast, RegexAst::Literal("-0".to_string())]);
     }
+    // A zero-only fractional part is another spelling of the same integer
+    // (JSON Schema 2020-12, §6.1.1: "a number with a zero fractional part").
+    // The tail is optional, so generation keeps the canonical spelling.
+    // https://github.com/guidance-ai/llguidance/issues/475
+    ast = RegexAst::Concat(vec![ast, RegexAst::Regex(r"(\.0+)?".to_string())]);
     if let Some(d) = num.multiple_of.as_ref() {
         ast = RegexAst::And(vec![ast, signed_multiple_of_ast(d.coef, d.exp)]);
     }
@@ -155,10 +160,17 @@ fn json_number(num: &NumberSchema) -> Result<RegexAst> {
 /// Divisibility is independent of sign.
 /// https://github.com/guidance-ai/llguidance/issues/222
 fn signed_multiple_of_ast(coef: u32, exp: u32) -> RegexAst {
-    RegexAst::Concat(vec![
+    let mul = RegexAst::Concat(vec![
         RegexAst::Regex("-?".to_string()),
         RegexAst::MultipleOf(coef, exp),
-    ])
+    ]);
+    if exp == 0 {
+        // Integer multiple: a zero-only fractional tail is another spelling of
+        // the same value and does not change divisibility (#475).
+        RegexAst::Concat(vec![mul, RegexAst::Regex(r"(\.0+)?".to_string())])
+    } else {
+        mul
+    }
 }
 
 pub fn rx_int_range(left: Option<i64>, right: Option<i64>) -> Result<String> {

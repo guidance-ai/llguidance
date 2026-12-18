@@ -12,13 +12,14 @@ lazy_static! {
 #[case::empty_list(&json!([]),)]
 #[case::single_item(&json!([1]),)]
 #[case(&json!([1, 2, 3]),)]
+// zero-fraction spellings are valid integers (JSON Schema 2020-12 §6.1.1, #475)
+#[case(&json!([1.0, 3.0]),)]
 fn array_integer(#[case] sample_array: &Value) {
     json_schema_check(&INTEGER_ARRAY, sample_array, true);
 }
 #[rstest]
 #[case(&json!([1, "Hello"]),)]
 #[case(&json!([true, false]),)]
-#[case(&json!([1.0, 3.0]),)]
 fn array_integer_failures(#[case] sample_array: &Value) {
     json_schema_check(&INTEGER_ARRAY, sample_array, false);
 }
@@ -97,6 +98,9 @@ lazy_static! {
 #[case(&json!([[1, 2], [3, 4]]))]
 #[case(&json!([[0], [1, 2, 3]]))]
 #[case(&json!([[0], [1, 2, 3], [4, 5]]))]
+// zero-fraction spellings are valid integers (#475)
+#[case(&json!([[1.0, 2.0]]))]
+#[case(&json!([[1], [2.0]]))]
 fn nested_array(#[case] sample_array: &Value) {
     json_schema_check(&NESTED_ARRAY, sample_array, true);
 }
@@ -104,8 +108,6 @@ fn nested_array(#[case] sample_array: &Value) {
 #[rstest]
 #[case(&json!([[1, "Hello"]]))]
 #[case(&json!([[true, false]]))]
-#[case(&json!([[1.0, 2.0]]))]
-#[case(&json!([[1], [2.0]]))]
 fn nested_array_failures(#[case] sample_array: &Value) {
     json_schema_check(&NESTED_ARRAY, sample_array, false);
 }

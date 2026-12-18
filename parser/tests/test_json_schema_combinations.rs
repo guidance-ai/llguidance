@@ -246,7 +246,9 @@ fn anyof_one_unsatisfiable(#[case] value: &Value, #[case] expected_pass: bool) {
 #[case(&json!("a"), true)]
 #[case(&json!("b"), true)]
 #[case(&json!(1), true)]
-#[case(&json!(2.0), false)]
+// 2.0 is an integer with a zero fractional part (#475), and it only
+// matches the maximum-5 branch, so the oneOf stays unambiguous
+#[case(&json!(2.0), true)]
 fn oneof_smoke(#[case] value: &Value, #[case] expected_pass: bool) {
     let schema = &json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
