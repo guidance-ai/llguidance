@@ -188,15 +188,20 @@ impl Matcher {
     }
 
     /// Compute which tokens can be consumed in the current state.
-    /// Returns a mask with just the EOS token if the parser is stopped.
-    /// May still fail if the parser is in an error state.
+    /// Returns a mask with just the EOS token if the parser stopped normally.
+    /// Returns an error if the parser is in an error or cancellation state.
     pub fn compute_mask_or_eos(&mut self) -> Result<SimpleVob> {
-        self.with_inner(|inner| {
-            if inner.parser.stop_reason() != StopReason::NotStopped {
-                Ok(inner.parser.token_env.tok_trie().eos_token_set())
-            } else {
-                inner.parser.compute_mask()
-            }
+        self.with_inner(|inner| match inner.parser.stop_reason() {
+            StopReason::NotStopped => inner.parser.compute_mask(),
+            StopReason::EndOfSentence
+            | StopReason::NoExtension
+            | StopReason::NoExtensionBias
+            | StopReason::MaxTokensTotal
+            | StopReason::MaxTokensParser => Ok(inner.parser.token_env.tok_trie().eos_token_set()),
+            StopReason::InternalError
+            | StopReason::LexerTooComplex
+            | StopReason::ParserTooComplex
+            | StopReason::Cancelled => inner.parser.compute_mask(),
         })
     }
 
