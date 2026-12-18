@@ -709,3 +709,29 @@ fn non_integer_length_bounds(#[case] keyword: &str, #[case] value: f64) {
         &format!("Expected positive integer for '{keyword}', got {value:?}"),
     );
 }
+
+// ============================================================================
+
+/// An integer bound above 2^53, where an `f64` cannot hold every integer,
+/// is kept exactly: as `minimum`/`maximum`, as an exclusive bound, and as a
+/// `const`.
+#[test]
+fn integer_bounds_beyond_2_pow_53_are_exact() {
+    let base: i64 = 1 << 53; // 9007199254740992
+
+    let inclusive = json!({"type": "integer", "minimum": base + 1, "maximum": base + 3});
+    let exclusive =
+        json!({"type": "integer", "exclusiveMinimum": base, "exclusiveMaximum": base + 4});
+    for schema in [&inclusive, &exclusive] {
+        for n in [base + 1, base + 2, base + 3] {
+            json_schema_check(schema, &json!(n), true);
+        }
+        for n in [base, base + 4] {
+            json_schema_check(schema, &json!(n), false);
+        }
+    }
+
+    let constant = json!({"type": "integer", "const": base + 1});
+    json_schema_check(&constant, &json!(base + 1), true);
+    json_schema_check(&constant, &json!(base), false);
+}
