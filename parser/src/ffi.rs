@@ -518,10 +518,10 @@ impl LlgTokenizerInitV2 {
 /// then override individual fields as needed.
 #[derive(Clone)]
 #[repr(C)]
-pub struct LlgConstraintInit {
+pub struct LlgConstraintInit<'a> {
     /// The tokenizer to use, created with [`llg_new_tokenizer()`] or
     /// [`llg_new_tokenizer_v2()`].
-    pub tokenizer: *const LlgTokenizer,
+    pub tokenizer: Option<&'a LlgTokenizer>,
     /// The log level for the buffer that is kept inside the constraint.
     /// 0 — no logging, 1 — warnings only, 2 — info.
     pub log_buffer_level: u32,
@@ -538,7 +538,7 @@ pub struct LlgConstraintInit {
     pub limits: ParserLimits,
 }
 
-impl LlgConstraintInit {
+impl<'a> LlgConstraintInit<'a> {
     /// Build a [`Logger`] from the configured log levels.
     pub fn logger(&self) -> Logger {
         Logger::new(self.log_buffer_level, self.log_stderr_level)
@@ -556,32 +556,17 @@ impl LlgConstraintInit {
 
     /// Return a reference to the [`ParserFactory`] from the stored tokenizer.
     ///
-    /// Returns an error if the tokenizer pointer is null.
-    ///
-    /// # Safety
-    /// - `self.tokenizer` must be null or a valid, properly aligned pointer
-    ///   returned by [`llg_new_tokenizer()`], [`llg_new_tokenizer_v2()`], or
-    ///   [`llg_clone_tokenizer()`] that remains live for the duration of the
-    ///   returned reference.
-    pub unsafe fn factory(&self) -> Result<&ParserFactory> {
-        if self.tokenizer.is_null() {
+    /// Returns an error if the tokenizer is `None` (null in C).
+    pub fn factory(&self) -> Result<&'a ParserFactory> {
+        let Some(tokenizer) = self.tokenizer else {
             bail!("Tokenizer is null");
-        }
-        // SAFETY: caller guarantees `self.tokenizer` is null or a valid,
-        // properly aligned, live `LlgTokenizer` pointer.
-        Ok(unsafe { &(*self.tokenizer).factory })
+        };
+        Ok(&tokenizer.factory)
     }
 
     /// Compile `grammar` into a [`TokenParser`].
-    ///
-    /// # Safety
-    /// - `self.tokenizer` must be null or a valid, properly aligned pointer
-    ///   returned by [`llg_new_tokenizer()`], [`llg_new_tokenizer_v2()`], or
-    ///   [`llg_clone_tokenizer()`] that remains live for the duration of this
-    ///   call.
-    pub unsafe fn build_parser(&self, grammar: TopLevelGrammar) -> Result<TokenParser> {
-        // SAFETY: upheld by caller's `self.tokenizer` invariant.
-        unsafe { self.factory() }?.create_parser_from_init_ext(
+    pub fn build_parser(&self, grammar: TopLevelGrammar) -> Result<TokenParser> {
+        self.factory()?.create_parser_from_init_ext(
             GrammarInit::Serialized(grammar),
             self.logger(),
             self.inference_capabilities(),
@@ -590,15 +575,8 @@ impl LlgConstraintInit {
     }
 
     /// Compile `grammar` into a [`Constraint`].
-    ///
-    /// # Safety
-    /// - `self.tokenizer` must be null or a valid, properly aligned pointer
-    ///   returned by [`llg_new_tokenizer()`], [`llg_new_tokenizer_v2()`], or
-    ///   [`llg_clone_tokenizer()`] that remains live for the duration of this
-    ///   call.
-    pub unsafe fn build_constraint(&self, grammar: TopLevelGrammar) -> Result<Constraint> {
-        // SAFETY: upheld by caller's `self.tokenizer` invariant.
-        let parser = unsafe { self.build_parser(grammar) }?;
+    pub fn build_constraint(&self, grammar: TopLevelGrammar) -> Result<Constraint> {
+        let parser = self.build_parser(grammar)?;
         Ok(Constraint::new(parser))
     }
 }
@@ -727,28 +705,28 @@ unsafe fn c_str_to_str<'a>(c_str: *const c_char, info: &str) -> Result<&'a str> 
 }
 
 unsafe fn new_constraint_str_cstr(
-    init: &LlgConstraintInit,
+    init: &LlgConstraintInit<'_>,
     constraint_type: &str,
     data: *const c_char,
 ) -> Result<Constraint> {
     let data = unsafe { c_str_to_str(data, constraint_type) }?;
     let grammar = TopLevelGrammar::from_tagged_str(constraint_type, data)?;
-    unsafe { init.build_constraint(grammar) }
+    init.build_constraint(grammar)
 }
 
 unsafe fn new_constraint_cstr_cstr(
-    init: &LlgConstraintInit,
+    init: &LlgConstraintInit<'_>,
     constraint_type: *const c_char,
     data: *const c_char,
 ) -> Result<Constraint> {
     let constraint_type = unsafe { c_str_to_str(constraint_type, "constraint_type") }?;
     let data = unsafe { c_str_to_str(data, "data") }?;
     let grammar = TopLevelGrammar::from_tagged_str(constraint_type, data)?;
-    unsafe { init.build_constraint(grammar) }
+    init.build_constraint(grammar)
 }
 
 unsafe fn new_constraint_tagged(
-    init: &LlgConstraintInit,
+    init: &LlgConstraintInit<'_>,
     constraint_type: &str,
     data: *const c_char,
 ) -> *mut LlgConstraint {
@@ -785,9 +763,9 @@ impl LlgConstraint {
 /// and sets all logging to the buffer (retrieve with [`llg_flush_logs()`]).
 /// You still need to set the `tokenizer` field manually.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
-pub extern "C" fn llg_constraint_init_set_defaults(
-    init: &mut LlgConstraintInit,
-    tokenizer: *const LlgTokenizer,
+pub extern "C" fn llg_constraint_init_set_defaults<'a>(
+    init: &mut LlgConstraintInit<'a>,
+    tokenizer: Option<&'a LlgTokenizer>,
 ) {
     *init = LlgConstraintInit {
         tokenizer,
@@ -827,7 +805,7 @@ pub fn constraint_to_llg(c: Result<Constraint>) -> *mut LlgConstraint {
 /// - `llguidance`, if non-null, must be a valid NUL-terminated UTF-8 C string.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
 pub unsafe extern "C" fn llg_new_constraint(
-    init: &LlgConstraintInit,
+    init: &LlgConstraintInit<'_>,
     llguidance: *const c_char,
 ) -> *mut LlgConstraint {
     unsafe { new_constraint_tagged(init, "llguidance", llguidance) }
@@ -845,7 +823,7 @@ pub unsafe extern "C" fn llg_new_constraint(
 /// - `regex`, if non-null, must be a valid NUL-terminated UTF-8 C string.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
 pub unsafe extern "C" fn llg_new_constraint_regex(
-    init: &LlgConstraintInit,
+    init: &LlgConstraintInit<'_>,
     regex: *const c_char,
 ) -> *mut LlgConstraint {
     unsafe { new_constraint_tagged(init, "regex", regex) }
@@ -863,7 +841,7 @@ pub unsafe extern "C" fn llg_new_constraint_regex(
 /// - `json_schema`, if non-null, must be a valid NUL-terminated UTF-8 C string.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
 pub unsafe extern "C" fn llg_new_constraint_json(
-    init: &LlgConstraintInit,
+    init: &LlgConstraintInit<'_>,
     json_schema: *const c_char,
 ) -> *mut LlgConstraint {
     unsafe { new_constraint_tagged(init, "json_schema", json_schema) }
@@ -881,7 +859,7 @@ pub unsafe extern "C" fn llg_new_constraint_json(
 /// - `lark`, if non-null, must be a valid NUL-terminated UTF-8 C string.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
 pub unsafe extern "C" fn llg_new_constraint_lark(
-    init: &LlgConstraintInit,
+    init: &LlgConstraintInit<'_>,
     lark: *const c_char,
 ) -> *mut LlgConstraint {
     unsafe { new_constraint_tagged(init, "lark", lark) }
@@ -903,7 +881,7 @@ pub unsafe extern "C" fn llg_new_constraint_lark(
 ///   UTF-8 C strings.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
 pub unsafe extern "C" fn llg_new_constraint_any(
-    init: &LlgConstraintInit,
+    init: &LlgConstraintInit<'_>,
     constraint_type: *const c_char,
     data: *const c_char,
 ) -> *mut LlgConstraint {
@@ -1623,12 +1601,12 @@ impl LlgMatcher {
 /// - `constraint_type` and `data` must be valid NUL-terminated UTF-8 C strings.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
 pub unsafe extern "C" fn llg_new_matcher(
-    init: &LlgConstraintInit,
+    init: &LlgConstraintInit<'_>,
     constraint_type: *const c_char,
     data: *const c_char,
 ) -> *mut LlgMatcher {
     match panic_utils::catch_unwind(AssertUnwindSafe(|| {
-        let tok_env = unsafe { init.factory() }.map_or_else(
+        let tok_env = init.factory().map_or_else(
             |_| ApproximateTokEnv::single_byte_env(),
             |f| f.tok_env().clone(),
         );
@@ -1636,7 +1614,7 @@ pub unsafe extern "C" fn llg_new_matcher(
             let tp = unsafe { c_str_to_str(constraint_type, "constraint_type") }?;
             let data = unsafe { c_str_to_str(data, "data") }?;
             let grammar = TopLevelGrammar::from_tagged_str(tp, data)?;
-            unsafe { init.build_parser(grammar) }
+            init.build_parser(grammar)
         };
         let matcher = Matcher::new(parser());
         Ok(Box::into_raw(Box::new(LlgMatcher {
@@ -1663,14 +1641,14 @@ pub unsafe extern "C" fn llg_new_matcher(
 }
 
 unsafe fn validate_grammar(
-    init: &LlgConstraintInit,
+    init: &LlgConstraintInit<'_>,
     constraint_type: *const c_char,
     data: *const c_char,
 ) -> Result<String> {
     let tp = unsafe { c_str_to_str(constraint_type, "constraint_type") }?;
     let data = unsafe { c_str_to_str(data, "data") }?;
     let grammar = TopLevelGrammar::from_tagged_str(tp, data)?;
-    let tok_env = unsafe { init.factory() }?.tok_env().clone();
+    let tok_env = init.factory()?.tok_env().clone();
     match GrammarInit::Serialized(grammar).validate(Some(tok_env), init.limits.clone()) {
         ValidationResult::Valid => Ok(String::new()),
         ValidationResult::Error(e) => bail!(e),
@@ -1694,7 +1672,7 @@ unsafe fn validate_grammar(
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
 #[must_use]
 pub unsafe extern "C" fn llg_validate_grammar(
-    init: &LlgConstraintInit,
+    init: &LlgConstraintInit<'_>,
     constraint_type: *const c_char,
     data: *const c_char,
     message: *mut c_char,
