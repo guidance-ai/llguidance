@@ -430,6 +430,11 @@ void llg_constraint_init_set_defaults(struct LlgConstraintInit *init,
  *
  * Always returns a non-null value. Call [`llg_get_error()`] on the result to
  * check for errors.
+ *
+ * - `init.tokenizer` must be null or a valid pointer returned by
+ *   [`llg_new_tokenizer()`], [`llg_new_tokenizer_v2()`], or
+ *   [`llg_clone_tokenizer()`] that has not been freed.
+ * - `llguidance`, if non-null, must be a valid NUL-terminated UTF-8 C string.
  */
 struct LlgConstraint *llg_new_constraint(const struct LlgConstraintInit *init,
                                          const char *llguidance);
@@ -439,6 +444,11 @@ struct LlgConstraint *llg_new_constraint(const struct LlgConstraintInit *init,
  *
  * Always returns a non-null value. Call [`llg_get_error()`] on the result to
  * check for errors.
+ *
+ * - `init.tokenizer` must be null or a valid pointer returned by
+ *   [`llg_new_tokenizer()`], [`llg_new_tokenizer_v2()`], or
+ *   [`llg_clone_tokenizer()`] that has not been freed.
+ * - `regex`, if non-null, must be a valid NUL-terminated UTF-8 C string.
  */
 struct LlgConstraint *llg_new_constraint_regex(const struct LlgConstraintInit *init,
                                                const char *regex);
@@ -448,6 +458,11 @@ struct LlgConstraint *llg_new_constraint_regex(const struct LlgConstraintInit *i
  *
  * Always returns a non-null value. Call [`llg_get_error()`] on the result to
  * check for errors.
+ *
+ * - `init.tokenizer` must be null or a valid pointer returned by
+ *   [`llg_new_tokenizer()`], [`llg_new_tokenizer_v2()`], or
+ *   [`llg_clone_tokenizer()`] that has not been freed.
+ * - `json_schema`, if non-null, must be a valid NUL-terminated UTF-8 C string.
  */
 struct LlgConstraint *llg_new_constraint_json(const struct LlgConstraintInit *init,
                                               const char *json_schema);
@@ -457,6 +472,11 @@ struct LlgConstraint *llg_new_constraint_json(const struct LlgConstraintInit *in
  *
  * Always returns a non-null value. Call [`llg_get_error()`] on the result to
  * check for errors.
+ *
+ * - `init.tokenizer` must be null or a valid pointer returned by
+ *   [`llg_new_tokenizer()`], [`llg_new_tokenizer_v2()`], or
+ *   [`llg_clone_tokenizer()`] that has not been freed.
+ * - `lark`, if non-null, must be a valid NUL-terminated UTF-8 C string.
  */
 struct LlgConstraint *llg_new_constraint_lark(const struct LlgConstraintInit *init,
                                               const char *lark);
@@ -469,6 +489,12 @@ struct LlgConstraint *llg_new_constraint_lark(const struct LlgConstraintInit *in
  *
  * Always returns a non-null value. Call [`llg_get_error()`] on the result to
  * check for errors.
+ *
+ * - `init.tokenizer` must be null or a valid pointer returned by
+ *   [`llg_new_tokenizer()`], [`llg_new_tokenizer_v2()`], or
+ *   [`llg_clone_tokenizer()`] that has not been freed.
+ * - `constraint_type` and `data`, if non-null, must be valid NUL-terminated
+ *   UTF-8 C strings.
  */
 struct LlgConstraint *llg_new_constraint_any(const struct LlgConstraintInit *init,
                                              const char *constraint_type,
@@ -777,6 +803,9 @@ void llg_free_stop_controller(struct LlgStopController *stop_ctrl);
  * - `"llguidance"` or `"guidance"` — data is a list of Lark or JSON schemas
  *   in JSON format
  *
+ * - `init.tokenizer` must be null or a valid pointer returned by
+ *   [`llg_new_tokenizer()`], [`llg_new_tokenizer_v2()`], or
+ *   [`llg_clone_tokenizer()`] that has not been freed.
  * - `constraint_type` and `data` must be valid NUL-terminated UTF-8 C strings.
  */
 struct LlgMatcher *llg_new_matcher(const struct LlgConstraintInit *init,
@@ -791,6 +820,9 @@ struct LlgMatcher *llg_new_matcher(const struct LlgConstraintInit *init,
  * −1 on error, and 1 on warning. The error message or warning is written to
  * `message`, which is `message_len` bytes long. It is always NUL-terminated.
  *
+ * - `init.tokenizer` must be null or a valid pointer returned by
+ *   [`llg_new_tokenizer()`], [`llg_new_tokenizer_v2()`], or
+ *   [`llg_clone_tokenizer()`] that has not been freed.
  * - `constraint_type` and `data` must be valid NUL-terminated UTF-8 C strings.
  * - `message` must point to a buffer of at least `message_len` bytes.
  */
