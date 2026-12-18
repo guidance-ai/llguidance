@@ -225,3 +225,64 @@ fn array_with_prefix_items_length_constrained_failures(#[case] sample_array: &Va
         false,
     );
 }
+
+// `additionalItems` is not a keyword in Draft 2020-12, so it must not hide `prefixItems`
+#[rstest]
+#[case::empty(&json!([]), true)]
+#[case::matches_prefix(&json!([1]), true)]
+#[case::unconstrained_tail(&json!([1, "a"]), true)]
+#[case::wrong_prefix(&json!(["a"]), false)]
+fn additional_items_keeps_prefix_items(#[case] sample_array: &Value, #[case] expected: bool) {
+    let schema = json!({
+        "type": "array",
+        "prefixItems": [{"type": "integer"}],
+        "additionalItems": false
+    });
+    json_schema_check(&schema, sample_array, expected);
+}
+
+#[rstest]
+#[case::matches_both(&json!([1, "a"]), true)]
+#[case::wrong_prefix(&json!(["a"]), false)]
+#[case::wrong_tail(&json!([1, 2]), false)]
+fn additional_items_keeps_prefix_items_and_items(
+    #[case] sample_array: &Value,
+    #[case] expected: bool,
+) {
+    let schema = json!({
+        "type": "array",
+        "prefixItems": [{"type": "integer"}],
+        "items": {"type": "string"},
+        "additionalItems": false
+    });
+    json_schema_check(&schema, sample_array, expected);
+}
+
+// Draft 7 has no `prefixItems`, and ignores `additionalItems` without an array `items`
+#[rstest]
+fn additional_items_without_array_items_is_ignored_in_draft7() {
+    let schema = json!({
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "array",
+        "prefixItems": [{"type": "integer"}],
+        "additionalItems": false
+    });
+    json_schema_check(&schema, &json!(["a"]), true);
+}
+
+// with `items: false`, keeping `prefixItems` is what lets the tuple be generated at all
+#[rstest]
+#[case::the_tuple(&json!([1]), true)]
+#[case::too_long(&json!([1, 2]), false)]
+fn additional_items_keeps_prefix_items_of_closed_tuple(
+    #[case] sample_array: &Value,
+    #[case] expected: bool,
+) {
+    let schema = json!({
+        "type": "array",
+        "prefixItems": [{"type": "integer"}],
+        "items": false,
+        "additionalItems": false
+    });
+    json_schema_check(&schema, sample_array, expected);
+}

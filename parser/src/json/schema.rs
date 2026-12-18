@@ -1028,11 +1028,10 @@ fn compile_array(ctx: &Context, schema: &HashMap<&str, &Value>) -> Result<Schema
 
     let (prefix_items, items) = {
         // Note that draft detection falls back to Draft202012 if the draft is unknown, so let's relax the draft constraint a bit
-        // and assume we're in an old draft if additionalItems is present or items is an array
-        if ctx.draft <= Draft::Draft201909
-            || additional_items.is_some()
-            || matches!(items, Some(Value::Array(..)))
-        {
+        // and assume we're in an old draft if items is an array.
+        // `additionalItems` alone is not a hint: without an array `items` it does nothing in old drafts,
+        // and treating it as one would drop `prefixItems`.
+        if ctx.draft <= Draft::Draft201909 || matches!(items, Some(Value::Array(..))) {
             match (items, additional_items) {
                 // Treat array items as prefixItems and additionalItems as items in draft 2019-09 and earlier
                 (Some(Value::Array(..)), _) => (items, additional_items),
