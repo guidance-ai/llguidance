@@ -968,6 +968,123 @@ pub(crate) fn compile_numeric(
     })
 }
 
+/// Compile a JSON-schema `pattern` (an unanchored ECMA-262 search) to a regex AST.
+///
+/// `regex_syntax` has no look-around, but a look-ahead at the very start of an
+/// anchored pattern is an intersection: `^(?!P)R` matches what `^R` matches,
+/// minus the strings with a prefix that matches `P`; `^(?=P)R` keeps only those.
+/// Pydantic emits this form for every `Decimal` field
+/// (`^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$`), so such schemas compile instead of failing.
+/// Any other look-around still fails in `regex_syntax`, as before.
+fn pattern_to_ast(pattern: &str) -> RegexAst {
+    let search = |rx: &str| RegexAst::SearchRegex(regex_to_lark(rx, "dw"));
+    let Some((lookaheads, rest)) = split_leading_lookaheads(pattern) else {
+        return search(pattern);
+    };
+    let mut parts = vec![search(&rest)];
+    for (negative, inner) in lookaheads {
+        let Some((core, to_end)) = strip_outer_anchors(&inner) else {
+            return search(pattern);
+        };
+        // The look-ahead is tried at position 0: some prefix of the string matches `core`,
+        // or, when it ends in `$`, the whole string does.
+        let prefix = search(&format!("^(?:{core}){}", if to_end { "$" } else { "" }));
+        parts.push(if negative {
+            RegexAst::Not(Box::new(prefix))
+        } else {
+            prefix
+        });
+    }
+    RegexAst::And(parts)
+}
+
+/// Split `^(?!A)(?=B)R` into `[(true, "A"), (false, "B")]` and `^R`.
+/// Returns `None` when the pattern does not start with `^` and a look-ahead.
+fn split_leading_lookaheads(pattern: &str) -> Option<(Vec<(bool, String)>, String)> {
+    let mut rest = pattern.strip_prefix('^')?;
+    let mut found = vec![];
+    while let Some(negative) = if rest.starts_with("(?!") {
+        Some(true)
+    } else if rest.starts_with("(?=") {
+        Some(false)
+    } else {
+        None
+    } {
+        let end = closing_paren(rest)?;
+        found.push((negative, rest[3..end].to_string()));
+        rest = &rest[end + 1..];
+    }
+    if found.is_empty() {
+        None
+    } else {
+        Some((found, format!("^{rest}")))
+    }
+}
+
+/// Byte index of the `)` that closes the group opened at index 0 of `rx`.
+fn closing_paren(rx: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut escaped = false;
+    let mut in_class = false;
+    let mut class_start = false;
+    for (i, c) in rx.char_indices() {
+        let first_in_class = class_start;
+        class_start = false;
+        if escaped {
+            escaped = false;
+        } else if c == '\\' {
+            escaped = true;
+        } else if in_class {
+            if c == '^' && first_in_class {
+                class_start = true;
+            } else if c == ']' && !first_in_class {
+                in_class = false;
+            }
+        } else if c == '[' {
+            in_class = true;
+            class_start = true;
+        } else if c == '(' {
+            depth += 1;
+        } else if c == ')' {
+            depth = depth.checked_sub(1)?;
+            if depth == 0 {
+                return Some(i);
+            }
+        }
+    }
+    None
+}
+
+/// Drop a leading `^` and a trailing `$` from a look-ahead body. Returns the core and whether
+/// it ended in `$`, or `None` when an anchor appears anywhere else.
+fn strip_outer_anchors(inner: &str) -> Option<(String, bool)> {
+    let core = inner.strip_prefix('^').unwrap_or(inner);
+    let (core, to_end) = match core.strip_suffix('$') {
+        Some(c) if !ends_with_escape(c) => (c, true),
+        _ => (core, false),
+    };
+    let mut escaped = false;
+    let mut in_class = false;
+    for c in core.chars() {
+        if escaped {
+            escaped = false;
+        } else if c == '\\' {
+            escaped = true;
+        } else if in_class {
+            in_class = c != ']';
+        } else if c == '[' {
+            in_class = true;
+        } else if c == '^' || c == '$' {
+            return None;
+        }
+    }
+    Some((core.to_string(), to_end))
+}
+
+fn ends_with_escape(s: &str) -> bool {
+    s.chars().rev().take_while(|&c| c == '\\').count() % 2 == 1
+}
+
 fn compile_string(ctx: &Context, schema: &HashMap<&str, &Value>) -> Result<Schema> {
     let pattern = schema.get("pattern").copied();
     let format = schema.get("format").copied();
@@ -978,11 +1095,10 @@ fn compile_string(ctx: &Context, schema: &HashMap<&str, &Value>) -> Result<Schem
     let pattern_rx = match pattern {
         None => None,
         Some(val) => Some({
-            let s = val
-                .as_str()
-                .ok_or_else(|| anyhow!("Expected string for 'pattern', got {}", limited_str(val)))?
-                .to_string();
-            RegexAst::SearchRegex(regex_to_lark(&s, "dw"))
+            let s = val.as_str().ok_or_else(|| {
+                anyhow!("Expected string for 'pattern', got {}", limited_str(val))
+            })?;
+            pattern_to_ast(s)
         }),
     };
     let format_rx = match format {

@@ -10948,9 +10948,7 @@
   "JsonSchemaStore---aiproj-1.1.json": {
     "json_error": "Unimplemented keys: [\"uniqueItems\"]"
   },
-  "JsonSchemaStore---airlock-microgateway-3.2.json": {
-    "json_error": "regex parse error:\n    ^(?![ \\t\\n]*\\(default(.*)\\))[\\s\\S]*\n     ^^^\nerror: look-around, including look-ahead and look-behind, is not supported"
-  },
+  "JsonSchemaStore---airlock-microgateway-3.2.json": {},
   "JsonSchemaStore---aliases.json": {},
   "JsonSchemaStore---all-contributors.json": {},
   "JsonSchemaStore---ansible-lint-config.json": {
