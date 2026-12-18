@@ -4,6 +4,61 @@ All notable changes to this project will be documented in this file. Dates are d
 
 If a release doesn't introduce any interesting changes (build fixes etc.), it's skipped.
 
+#### [v1.11.0](https://github.com/guidance-ai/llguidance/compare/v1.10.1...v1.11.0) 2026-12-17
+
+- **Breaking (C/C++ FFI):** Build `libllguidance` from the repository root with `cargo build --release -p llguidance_c`; its crate moved to `c/artifact/` [`#498`](https://github.com/guidance-ai/llguidance/pull/498)
+  - `llguidance.h` is no longer copied into `target/<profile>/`. Add `c/` to your include path; the header lives there.
+- Add the `llguidance_c_impl` crate for Rust crates that call the C API from C or C++ code, or include it in a C library they build [`#498`](https://github.com/guidance-ai/llguidance/pull/498)
+  - It links the `llg_*` functions and provides the header's directory to dependent build scripts as `DEP_LLGUIDANCE_INCLUDE`. See [`c/README.md`](./c/README.md).
+
+#### [v1.10.0](https://github.com/guidance-ai/llguidance/compare/v1.9.1...v1.10.0) 2026-12-15
+
+- **Breaking (C/C++ FFI):** The static and shared libraries now come from the `llguidance_c` crate, not the `llguidance` Rust crate [`#400`](https://github.com/guidance-ai/llguidance/pull/400).
+  - Build from the repository root with `cargo build --release -p llguidance_c` and update your include path from `parser/` to `c/` for `llguidance.h`. The library name stays the same.
+  - To regenerate `llguidance.h`, use the [`llg_header_gen` tool](./CONTRIBUTING.md#cc-header) instead of the removed `generate-header` feature.
+  - Rust callers can still use `llguidance::ffi`. If your own Rust build needs to export unmangled C symbols, enable `ffi-export-symbols` on `llguidance`.
+  - Thanks [@madsmtm](https://github.com/madsmtm)!
+- Add wheels for free-threaded Python 3.15 and drop support for Python 3.10, which has reached end of life [`#392`](https://github.com/guidance-ai/llguidance/pull/392)
+  - Thanks [@shaanmajid](https://github.com/shaanmajid)!
+- Add ordered, non-overlapping integer range selections to Lark with `%int_ranges` [`#386`](https://github.com/guidance-ai/llguidance/pull/386)
+  - Thanks [@cliff-openai](https://github.com/cliff-openai) for the original implementation!
+- Support bounded `number` and `integer` types and `multipleOf` in Lark `%regex` [`#434`](https://github.com/guidance-ai/llguidance/pull/434)
+  - Thanks [@markoivanovich-pplx](https://github.com/markoivanovich-pplx)!
+- Parenthesize nested repetitions when converting GBNF to Lark [`#462`](https://github.com/guidance-ai/llguidance/pull/462)
+  - Thanks [@Kaif10](https://github.com/Kaif10)!
+- Convert GBNF Unicode escapes correctly in strings and character classes [`#426`](https://github.com/guidance-ai/llguidance/pull/426), following the earlier fix proposed in [`#402`](https://github.com/guidance-ai/llguidance/pull/402)
+  - Thanks [@resonance-null](https://github.com/resonance-null) and [@er-s-an](https://github.com/er-s-an)!
+- Accept `-0` in integer ranges containing zero [`#467`](https://github.com/guidance-ai/llguidance/pull/467); fixes [`#464`](https://github.com/guidance-ai/llguidance/issues/464)
+  - Thanks [@huihoudantuiren](https://github.com/huihoudantuiren) for the fix and [@YancyLii](https://github.com/YancyLii) for the report!
+- Reduce lexer work for large JSON Schema string enums with additional constraints [`#452`](https://github.com/guidance-ai/llguidance/pull/452)
+  - Thanks [@andylolu2](https://github.com/andylolu2)!
+- Honor `HF_HOME` and `HF_ENDPOINT` when downloading Hugging Face tokenizers [`#435`](https://github.com/guidance-ai/llguidance/pull/435)
+  - Thanks [@jackiectl2](https://github.com/jackiectl2)!
+- Accept in-range numbers with fewer fractional digits than the decimal bound [`#422`](https://github.com/guidance-ai/llguidance/pull/422)
+  - Thanks [@v0ropaev](https://github.com/v0ropaev)!
+- Fix inclusive and exclusive number bounds that share an integer part [`#393`](https://github.com/guidance-ai/llguidance/pull/393)
+  - Thanks [@jackiectl2](https://github.com/jackiectl2)!
+- Fix `compute_bitmask` output size at vocabulary boundaries [`#406`](https://github.com/guidance-ai/llguidance/pull/406)
+  - Thanks [@markoivanovich-pplx](https://github.com/markoivanovich-pplx)!
+- Include limit values in `minProperties` and `maxProperties` errors [`#416`](https://github.com/guidance-ai/llguidance/pull/416)
+  - Thanks [@moritz-gross](https://github.com/moritz-gross)!
+- Accept integer-valued decimals for JSON Schema length and count keywords [`#407`](https://github.com/guidance-ai/llguidance/pull/407)
+  - Thanks [@wguo7](https://github.com/wguo7)!
+- Accept IPv4 tails in IPv6 addresses for the JSON Schema `ipv6` and `uri` formats [`#408`](https://github.com/guidance-ai/llguidance/pull/408) [`#417`](https://github.com/guidance-ai/llguidance/pull/417)
+  - Thanks [@wguo7](https://github.com/wguo7)!
+- Invalidate the token mask cache after rollback [`#390`](https://github.com/guidance-ai/llguidance/pull/390); fixes [`#389`](https://github.com/guidance-ai/llguidance/issues/389)
+  - Thanks [@er-s-an](https://github.com/er-s-an) for the fix and [@bryanwhl](https://github.com/bryanwhl) for the report!
+- Fill PyTorch token bitmask rows without slicing the tensor [`#394`](https://github.com/guidance-ai/llguidance/pull/394)
+  - Thanks [@ToukoUrsin](https://github.com/ToukoUrsin)!
+- Accept decimal zero when the inclusive maximum is zero [`#384`](https://github.com/guidance-ai/llguidance/pull/384)
+  - Thanks [@RanaPriyansh](https://github.com/RanaPriyansh)!
+- Update the Hugging Face tokenizer adapter to `tokenizers` 0.23 [`#401`](https://github.com/guidance-ai/llguidance/pull/401)
+  - Thanks [@starpit](https://github.com/starpit)!
+- Update `jsonschema` and `referencing` to 0.65 [`#468`](https://github.com/guidance-ai/llguidance/pull/468)
+  - Thanks [@Stranger6667](https://github.com/Stranger6667)!
+- Update repository URLs and the Llama 3.1 JSON Schema documentation link, and fix typos [`#414`](https://github.com/guidance-ai/llguidance/pull/414) [`#415`](https://github.com/guidance-ai/llguidance/pull/415) [`#413`](https://github.com/guidance-ai/llguidance/pull/413)
+  - Thanks [@moritz-gross](https://github.com/moritz-gross)!
+
 #### [v1.9.1](https://github.com/guidance-ai/llguidance/compare/v1.9.0...v1.9.1) 2026-09-30
 
 - Expose cooperative cancellation on TokenParser [`#387`](https://github.com/guidance-ai/llguidance/pull/387)

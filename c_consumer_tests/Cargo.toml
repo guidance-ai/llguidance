@@ -1,0 +1,11 @@
+[package]
+name = "llguidance_c_consumer_tests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+llguidance_c_impl = { path = "../c", default-features = false }
+
+[build-dependencies]
+cc = { workspace = true }

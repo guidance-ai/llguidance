@@ -1,4 +1,9 @@
 name: Code Coverage
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -23,6 +28,7 @@ env:
 
 jobs:
   code-cov-rust:
+    name: Rust coverage
     runs-on: ubuntu-latest
 
     steps:
@@ -62,6 +68,7 @@ jobs:
         path: target/debug/coverage/
 
   code-cov-python:
+    name: Python coverage
     runs-on: ubuntu-latest
 
     steps:

@@ -1,25 +1,16 @@
-name: Build and Test All
+name: Test Suite
 
-permissions:
-  contents: read
-  checks: write
-  pull-requests: write 
+# Every check that must pass before a commit is considered good. Called by
+# CI (pull requests, main, daily) and by Release before it builds and
+# publishes, so a release is validated exactly like main.
 
 on:
-  push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      commit_id:
-        description: 'Branch or Commit ID (optional)'
-        required: false
+      ref:
+        required: true
         type: string
-  schedule:
-    # * is a special character in YAML so we quote this string
-    # Run at 09:10 UTC every day
-    - cron:  '10 09 * * *'
+        description: 'Git ref to checkout'
 
 env:
   CARGO_TERM_COLOR: always
@@ -29,7 +20,13 @@ jobs:
     name: Lint
     uses: ./.github/workflows/lint.yml
     with:
-      ref: ${{ github.event_name == 'workflow_dispatch' && inputs.commit_id || github.sha }}
+      ref: ${{ inputs.ref }}
+
+  docs:
+    name: Docs
+    uses: ./.github/workflows/docs.yml
+    with:
+      ref: ${{ inputs.ref }}
 
   rust-tests:
     name: Rust Tests (${{ matrix.profile }})
@@ -39,7 +36,7 @@ jobs:
         profile: [debug, release]
     with:
       profile: ${{ matrix.profile }}
-      ref: ${{ github.event_name == 'workflow_dispatch' && inputs.commit_id || github.sha }}
+      ref: ${{ inputs.ref }}
 
   sample-parser:
     name: Sample Parser (${{ matrix.profile }})
@@ -49,55 +46,56 @@ jobs:
         profile: [debug, release]
     with:
       profile: ${{ matrix.profile }}
-      ref: ${{ github.event_name == 'workflow_dispatch' && inputs.commit_id || github.sha }}
+      ref: ${{ inputs.ref }}
 
   c-sample:
     name: C Sample
     uses: ./.github/workflows/c-sample.yml
     with:
-      ref: ${{ github.event_name == 'workflow_dispatch' && inputs.commit_id || github.sha }}
+      ref: ${{ inputs.ref }}
 
   c-ffi-tests:
     name: C FFI Tests
     uses: ./.github/workflows/c-ffi-tests.yml
     with:
-      ref: ${{ github.event_name == 'workflow_dispatch' && inputs.commit_id || github.sha }}
+      ref: ${{ inputs.ref }}
 
   lark-tests:
     name: Lark Tests
     uses: ./.github/workflows/lark-tests.yml
     with:
-      ref: ${{ github.event_name == 'workflow_dispatch' && inputs.commit_id || github.sha }}
+      ref: ${{ inputs.ref }}
 
   maskbench:
     name: MaskBench
     uses: ./.github/workflows/maskbench.yml
     with:
-      ref: ${{ github.event_name == 'workflow_dispatch' && inputs.commit_id || github.sha }}
+      ref: ${{ inputs.ref }}
 
   json-schema-test-suite:
     name: JSON Schema Test Suite
     uses: ./.github/workflows/json-schema-tests.yml
     with:
-      ref: ${{ github.event_name == 'workflow_dispatch' && inputs.commit_id || github.sha }}
+      ref: ${{ inputs.ref }}
 
   python-tests:
     name: Python ${{ matrix.python-version }}
     uses: ./.github/workflows/python-tests.yml
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.11", "3.14t"]
     with:
       python-version: ${{ matrix.python-version }}
-      ref: ${{ github.event_name == 'workflow_dispatch' && inputs.commit_id || github.sha }}
+      ref: ${{ inputs.ref }}
 
   msrv:
     name: MSRV Check
-
     runs-on: ubuntu-latest
-
     steps:
     - uses: actions/checkout@v6
+      with:
+        ref: ${{ inputs.ref }}
 
     - name: Set up Rust
       uses: dtolnay/rust-toolchain@1.87.0
@@ -107,3 +105,33 @@ jobs:
     - name: Build parser
       run: cargo build --verbose --locked
       working-directory: parser
+
+  # Single job that summarizes the suite. Workflows that call this one depend
+  # on its result as a whole, and the workflow graph shows one exit point.
+  all-tests-passed:
+    name: All tests passed
+    if: always()
+    needs:
+      - lint
+      - docs
+      - rust-tests
+      - sample-parser
+      - c-sample
+      - c-ffi-tests
+      - lark-tests
+      - maskbench
+      - json-schema-test-suite
+      - python-tests
+      - msrv
+    runs-on: ubuntu-latest
+    steps:
+    - name: Require every test job to succeed
+      env:
+        RESULTS: ${{ join(needs.*.result, ' ') }}
+      run: |
+        for result in $RESULTS; do
+          if [ "$result" != success ]; then
+            echo "A test job finished with result: $result"
+            exit 1
+          fi
+        done

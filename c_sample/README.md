@@ -8,10 +8,21 @@ grammar.
 
 ## Building
 
-- [install rust](https://www.rust-lang.org/tools/install); 1.75 or later
-- clone the repository
-- `cd c_sample`
-- `make`
+Install [Rust 1.87 or later](https://www.rust-lang.org/tools/install) and a
+C++20 compiler, clone the repository, and run:
+
+```bash
+make -C c_sample
+```
+
+The sample prints `OK!` for both tokenizer API versions.
+
+Build artifacts use `target/release` by default. Set `CARGO_TARGET_DIR` to use
+another location:
+
+```bash
+CARGO_TARGET_DIR=/tmp/llguidance-target make -C c_sample
+```
 
 ## Making it real
 

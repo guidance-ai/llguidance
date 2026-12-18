@@ -1,0 +1,214 @@
+name: Build packages
+
+# Builds the source distribution and either the full release wheel matrix or
+# one Linux abi3 wheel for the pull-request smoke check.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
+        description: 'Git ref to checkout'
+      smoke-only:
+        type: boolean
+        default: false
+        description: 'Build only the Linux x86_64 abi3 wheel alongside the sdist'
+      artifact-retention-days:
+        required: false
+        type: number
+        default: 90
+        description: 'Number of days to retain build artifacts'
+
+env:
+  CARGO_TERM_COLOR: always
+  MATURIN_VERSION: 'v1.15.0'
+
+jobs:
+  sdist:
+    name: Source distribution
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Build sdist
+        uses: PyO3/maturin-action@v1
+        with:
+          maturin-version: ${{ env.MATURIN_VERSION }}
+          command: sdist
+          args: --out dist
+
+      - name: Upload sdist
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-sdist
+          path: dist
+          retention-days: ${{ inputs.artifact-retention-days }}
+
+  wheels:
+    name: Wheel ${{ matrix.platform.name }} (${{ matrix.platform.arch }}, py${{ matrix.python-version }})
+    runs-on: ${{ matrix.platform.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - name: Linux
+            os: linux
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            arch: x86_64
+            zig: true
+            manylinux: auto
+          # Docker on the ubuntu-26.04 image blocks networking in 32-bit glibc
+          # containers: https://github.com/actions/runner-images/issues/14790
+          - name: Linux
+            os: linux
+            runner: ubuntu-24.04
+            target: i686-unknown-linux-gnu
+            arch: x86
+            zig: true
+            manylinux: auto
+            full-only: true
+          - name: Linux
+            os: linux
+            runner: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            arch: aarch64
+            zig: true
+            manylinux: auto
+            full-only: true
+          - name: Linux
+            os: linux
+            runner: ubuntu-latest
+            target: riscv64gc-unknown-linux-gnu
+            arch: riscv64
+            manylinux: 2_39
+            container: 'off'
+            full-only: true
+            before-script: >-
+              sudo apt-get install -y gcc-riscv64-linux-gnu &&
+              mkdir -p ~/.cargo &&
+              printf "[target.riscv64gc-unknown-linux-gnu]\nlinker = \"riscv64-linux-gnu-gcc\"\n" >> ~/.cargo/config.toml
+          - name: Windows
+            os: windows
+            runner: windows-latest
+            target: x64
+            arch: x64
+            python-architecture: x64
+            full-only: true
+          - name: Windows
+            os: windows
+            runner: windows-latest
+            target: x86
+            arch: x86
+            python-architecture: x86
+            full-only: true
+          - name: Windows
+            os: windows
+            runner: windows-11-arm
+            target: aarch64
+            arch: aarch64
+            python-architecture: arm64
+            full-only: true
+          - name: macOS
+            os: macos
+            runner: macos-15-intel
+            target: x86_64
+            arch: x86_64
+            python-architecture: x64
+            full-only: true
+          - name: macOS
+            os: macos
+            runner: macos-15
+            target: aarch64
+            arch: aarch64
+            python-architecture: arm64
+            full-only: true
+        python-version: ${{ fromJSON(inputs.smoke-only && '["3.12"]' || '["3.12", "3.14t", "3.15t"]') }}
+        smoke-only:
+          - ${{ inputs.smoke-only }}
+        exclude:
+          - smoke-only: true
+            platform:
+              full-only: true
+          - platform:
+              arch: riscv64
+            python-version: '3.14t'
+          - platform:
+              arch: riscv64
+            python-version: '3.15t'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-python@v6
+        if: matrix.platform.os != 'linux'
+        with:
+          python-version: ${{ matrix.python-version }}
+          architecture: ${{ matrix.platform.python-architecture }}
+
+      - name: Build wheels
+        uses: PyO3/maturin-action@v1
+        with:
+          maturin-version: ${{ env.MATURIN_VERSION }}
+          target: ${{ matrix.platform.target }}
+          args: >-
+            --release --out dist --compatibility pypi
+            -i ${{ matrix.platform.os == 'linux' && format('python{0}', matrix.python-version) || 'python' }}
+            ${{ matrix.platform.zig && matrix.python-version == '3.12' && '--zig' || '' }}
+          sccache: 'true'
+          manylinux: ${{ matrix.platform.manylinux || '' }}
+          container: ${{ matrix.platform.container || '' }}
+          before-script-linux: ${{ matrix.platform.before-script || '' }}
+
+      - uses: actions/setup-python@v6
+        if: matrix.platform.os == 'linux' && matrix.platform.arch == 'x86_64'
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install and import wheel
+        if: matrix.platform.os != 'linux' || matrix.platform.arch == 'x86_64'
+        shell: bash
+        env:
+          EXPECT_FREE_THREADED: ${{ endsWith(matrix.python-version, 't') }}
+        run: |
+          python -m pip install --no-index --find-links dist --only-binary :all: --force-reinstall llguidance
+          python -I - <<'PY'
+          import os, sys, sysconfig
+          import llguidance
+          print(llguidance.__file__)
+          assert "site-packages" in llguidance.__file__, llguidance.__file__
+          free_threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
+          assert free_threaded == (os.environ["EXPECT_FREE_THREADED"] == "true"), f"free_threaded={free_threaded}"
+          if free_threaded:
+              assert not sys._is_gil_enabled(), "importing llguidance re-enabled the GIL"
+          PY
+
+      - name: Upload wheels
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-${{ matrix.platform.os }}-${{ matrix.platform.arch }}-${{ matrix.python-version }}
+          path: dist
+          retention-days: ${{ inputs.artifact-retention-days }}
+
+  # Single job that summarizes the build. Workflows that call this one depend
+  # on its result as a whole, and the workflow graph shows one exit point.
+  all-packages-built:
+    name: All packages built
+    if: always()
+    needs: [sdist, wheels]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every build job to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "A build job finished with result: $result"
+              exit 1
+            fi
+          done
