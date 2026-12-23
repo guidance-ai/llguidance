@@ -94,18 +94,75 @@ pub enum Schema {
     Ref(String),
 }
 
+/// A bound on a number: its value as an `f64`, and, when the schema wrote
+/// it as an integer, that integer exactly. An `f64` holds integers exactly
+/// only up to 2^53, so an integer range is built from `exact` whenever it
+/// is known; a bound near `i64::MIN` or `i64::MAX` is otherwise rounded.
+#[derive(Debug, Clone, Copy)]
+pub struct Bound {
+    pub value: f64,
+    pub exact: Option<i64>,
+}
+
+impl Bound {
+    fn from_json(value: &Value, keyword: &str) -> Result<Self> {
+        let float = value
+            .as_f64()
+            .ok_or_else(|| anyhow!("Expected f64 for '{keyword}', got {}", limited_str(value)))?;
+        Ok(Bound {
+            value: float,
+            exact: value.as_i64(),
+        })
+    }
+}
+
+/// A bound given as a float: compared and compiled by its value.
+impl From<f64> for Bound {
+    fn from(value: f64) -> Self {
+        Bound { value, exact: None }
+    }
+}
+
+impl PartialEq for Bound {
+    fn eq(&self, other: &Self) -> bool {
+        self.partial_cmp(other) == Some(std::cmp::Ordering::Equal)
+    }
+}
+
+impl PartialOrd for Bound {
+    /// Exactly when both bounds are integers, by value otherwise.
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        match (self.exact, other.exact) {
+            (Some(a), Some(b)) => Some(a.cmp(&b)),
+            _ => self.value.partial_cmp(&other.value),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct NumberSchema {
-    pub minimum: Option<f64>,
-    pub maximum: Option<f64>,
-    pub exclusive_minimum: Option<f64>,
-    pub exclusive_maximum: Option<f64>,
+    pub minimum: Option<Bound>,
+    pub maximum: Option<Bound>,
+    pub exclusive_minimum: Option<Bound>,
+    pub exclusive_maximum: Option<Bound>,
     pub integer: bool,
     pub multiple_of: Option<Decimal>,
 }
 
 impl NumberSchema {
     pub fn get_minimum(&self) -> (Option<f64>, bool) {
+        let (bound, exclusive) = self.get_minimum_bound();
+        (bound.map(|bound| bound.value), exclusive)
+    }
+
+    pub fn get_maximum(&self) -> (Option<f64>, bool) {
+        let (bound, exclusive) = self.get_maximum_bound();
+        (bound.map(|bound| bound.value), exclusive)
+    }
+
+    /// The tighter of `minimum` and `exclusiveMinimum`, and whether it is
+    /// exclusive.
+    pub fn get_minimum_bound(&self) -> (Option<Bound>, bool) {
         match (self.minimum, self.exclusive_minimum) {
             (Some(min), Some(xmin)) => {
                 if xmin >= min {
@@ -120,7 +177,9 @@ impl NumberSchema {
         }
     }
 
-    pub fn get_maximum(&self) -> (Option<f64>, bool) {
+    /// The tighter of `maximum` and `exclusiveMaximum`, and whether it is
+    /// exclusive.
+    pub fn get_maximum_bound(&self) -> (Option<Bound>, bool) {
         match (self.maximum, self.exclusive_maximum) {
             (Some(max), Some(xmax)) => {
                 if xmax <= max {
@@ -818,12 +877,7 @@ fn compile_const(instance: &Value) -> Result<Schema> {
         Value::Null => Ok(Schema::Null),
         Value::Bool(b) => Ok(Schema::Boolean(Some(*b))),
         Value::Number(n) => {
-            let value = n.as_f64().ok_or_else(|| {
-                anyhow!(
-                    "Expected f64 for numeric const, got {}",
-                    limited_str(instance)
-                )
-            })?;
+            let value = Bound::from_json(instance, "const")?;
             Ok(Schema::Number(NumberSchema {
                 minimum: Some(value),
                 maximum: Some(value),
@@ -909,44 +963,26 @@ pub(crate) fn compile_numeric(
     let exclusive_maximum = schema.get("exclusiveMaximum").copied();
     let multiple_of = schema.get("multipleOf").copied();
 
-    let minimum = match minimum {
-        None => None,
-        Some(val) => Some(
-            val.as_f64()
-                .ok_or_else(|| anyhow!("Expected f64 for 'minimum', got {}", limited_str(val)))?,
-        ),
-    };
-    let maximum = match maximum {
-        None => None,
-        Some(val) => Some(
-            val.as_f64()
-                .ok_or_else(|| anyhow!("Expected f64 for 'maximum', got {}", limited_str(val)))?,
-        ),
-    };
+    let minimum = minimum
+        .map(|val| Bound::from_json(val, "minimum"))
+        .transpose()?;
+    let maximum = maximum
+        .map(|val| Bound::from_json(val, "maximum"))
+        .transpose()?;
     // TODO: actually use ctx.draft to determine which style of exclusiveMinimum/Maximum to use
     let exclusive_minimum = match exclusive_minimum {
         // Draft4-style boolean values
         None | Some(Value::Bool(false)) => None,
         Some(Value::Bool(true)) => minimum,
         // Draft2020-12-style numeric values
-        Some(value) => Some(value.as_f64().ok_or_else(|| {
-            anyhow!(
-                "Expected f64 for 'exclusiveMinimum', got {}",
-                limited_str(value)
-            )
-        })?),
+        Some(value) => Some(Bound::from_json(value, "exclusiveMinimum")?),
     };
     let exclusive_maximum = match exclusive_maximum {
         // Draft4-style boolean values
         None | Some(Value::Bool(false)) => None,
         Some(Value::Bool(true)) => maximum,
         // Draft2020-12-style numeric values
-        Some(value) => Some(value.as_f64().ok_or_else(|| {
-            anyhow!(
-                "Expected f64 for 'exclusiveMaximum', got {}",
-                limited_str(value)
-            )
-        })?),
+        Some(value) => Some(Bound::from_json(value, "exclusiveMaximum")?),
     };
     let multiple_of = match multiple_of {
         None => None,

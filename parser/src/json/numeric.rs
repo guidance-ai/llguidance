@@ -599,31 +599,32 @@ pub fn rx_float_range(
     }
 }
 
+/// The inclusive integer range a number schema allows. A bound the schema
+/// wrote as an integer is used exactly, so bounds beyond 2^53, which an
+/// `f64` rounds, are kept; a fractional or float bound is rounded inward.
+/// An exclusive bound at the very end of `i64`, which no `i64` lies past,
+/// saturates there.
 pub(super) fn normalize_integer_bounds(num: &NumberSchema) -> (Option<i64>, Option<i64>) {
-    let minimum = match num.get_minimum() {
-        (Some(min_val), true) => {
-            if min_val.fract() != 0.0 {
-                Some(min_val.ceil())
-            } else {
-                Some(min_val + 1.0)
-            }
-        }
-        (Some(min_val), false) => Some(min_val.ceil()),
-        _ => None,
-    }
-    .map(|val| val as i64);
-    let maximum = match num.get_maximum() {
-        (Some(max_val), true) => {
-            if max_val.fract() != 0.0 {
-                Some(max_val.floor())
-            } else {
-                Some(max_val - 1.0)
-            }
-        }
-        (Some(max_val), false) => Some(max_val.floor()),
-        _ => None,
-    }
-    .map(|val| val as i64);
+    let minimum = match num.get_minimum_bound() {
+        (Some(bound), exclusive) => Some(match (bound.exact, exclusive) {
+            (Some(exact), false) => exact,
+            (Some(exact), true) => exact.saturating_add(1),
+            (None, false) => bound.value.ceil() as i64,
+            (None, true) if bound.value.fract() != 0.0 => bound.value.ceil() as i64,
+            (None, true) => (bound.value + 1.0) as i64,
+        }),
+        (None, _) => None,
+    };
+    let maximum = match num.get_maximum_bound() {
+        (Some(bound), exclusive) => Some(match (bound.exact, exclusive) {
+            (Some(exact), false) => exact,
+            (Some(exact), true) => exact.saturating_sub(1),
+            (None, false) => bound.value.floor() as i64,
+            (None, true) if bound.value.fract() != 0.0 => bound.value.floor() as i64,
+            (None, true) => (bound.value - 1.0) as i64,
+        }),
+        (None, _) => None,
+    };
     (minimum, maximum)
 }
 
@@ -1114,20 +1115,20 @@ mod test_number_bounds {
                 minimum: if self.exclusive_minimum {
                     None
                 } else {
-                    self.minimum
+                    self.minimum.map(Into::into)
                 },
                 maximum: if self.exclusive_maximum {
                     None
                 } else {
-                    self.maximum
+                    self.maximum.map(Into::into)
                 },
                 exclusive_minimum: if self.exclusive_minimum {
-                    self.minimum
+                    self.minimum.map(Into::into)
                 } else {
                     None
                 },
                 exclusive_maximum: if self.exclusive_maximum {
-                    self.maximum
+                    self.maximum.map(Into::into)
                 } else {
                     None
                 },
