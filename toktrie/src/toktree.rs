@@ -988,6 +988,7 @@ impl TokTrie {
         r
     }
 
+    /// Panics if `toks` is smaller than what [`Self::alloc_token_set`] allocates.
     pub fn add_bias(&self, r: &mut impl Recognizer, toks: &mut SimpleVob, start: &[u8]) {
         // all prefixes of 'start' are also allowed
         if !start.is_empty() {
@@ -1028,8 +1029,13 @@ impl TokTrie {
         n: &TrieNode,
     ) -> (usize, usize) {
         // Use a fake token at vocab_size to avoid branching in the hot loop.
-        // This is safe because alloc_token_set() allocates capacity for vocab_size + 1 tokens.
+        // alloc_token_set() allocates capacity for vocab_size + 1 tokens, but callers can pass
+        // in any SimpleVob, so check it once here before the unchecked writes below.
         // The fake token is cleaned up in add_bias() after the walk completes.
+        assert!(
+            self.vocab_size() < toks.as_slice().len() * 32,
+            "token set is too small; use TokTrie::alloc_token_set()"
+        );
         let defl_tok = self.vocab_size() as u32;
         let off = self.node_offset(n);
         let total_nodes = n.subtree_size();
@@ -1665,6 +1671,15 @@ mod tests {
         assert_eq!(recognizer.stats, 2);
         assert!(!mask.is_allowed(4096));
         assert_eq!(recognizer.finished, 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "token set is too small")]
+    fn add_bias_rejects_token_set_without_room_for_fake_token() {
+        // 4096 tokens fill whole 32-bit words, leaving no slot for token 4096.
+        let trie = wide_test_trie();
+        let mut mask = SimpleVob::alloc(trie.vocab_size());
+        trie.add_bias(&mut AnythingGoes, &mut mask, &[]);
     }
 
     #[test]
