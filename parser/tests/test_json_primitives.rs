@@ -709,3 +709,57 @@ fn non_integer_length_bounds(#[case] keyword: &str, #[case] value: f64) {
         &format!("Expected positive integer for '{keyword}', got {value:?}"),
     );
 }
+
+// Pydantic emits this pattern for every `Decimal` field: at least one digit, no lone sign or dot.
+const PYDANTIC_DECIMAL: &str = r"^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$";
+
+#[rstest]
+#[case(&json!("0"))]
+#[case(&json!("12.50"))]
+#[case(&json!("-3"))]
+#[case(&json!("+.5"))]
+#[case(&json!("7."))]
+fn string_leading_negative_lookahead(#[case] sample_value: &Value) {
+    let schema = &json!({"type":"string", "pattern": PYDANTIC_DECIMAL});
+    json_schema_check(schema, sample_value, true);
+}
+
+#[rstest]
+#[case(&json!(""))]
+#[case(&json!("."))]
+#[case(&json!("-"))]
+#[case(&json!("+."))]
+#[case(&json!("1.2.3"))]
+#[case(&json!("12a"))]
+fn string_leading_negative_lookahead_failures(#[case] sample_value: &Value) {
+    let schema = &json!({"type":"string", "pattern": PYDANTIC_DECIMAL});
+    json_schema_check(schema, sample_value, false);
+}
+
+#[rstest]
+#[case(&json!("ab"), true)]
+#[case(&json!("abc"), true)]
+#[case(&json!("b"), false)]
+#[case(&json!("xab"), false)]
+fn string_leading_positive_lookahead(#[case] sample_value: &Value, #[case] expected: bool) {
+    // Unanchored look-ahead body: some prefix starts with "a", then the rest must match.
+    let schema = &json!({"type":"string", "pattern": r"^(?=a)[a-z]+$"});
+    json_schema_check(schema, sample_value, expected);
+}
+
+#[rstest]
+#[case(&json!("abc"), true)]
+#[case(&json!("ab"), false)]
+#[case(&json!("bcd"), false)]
+fn string_two_leading_lookaheads(#[case] sample_value: &Value, #[case] expected: bool) {
+    let schema = &json!({"type":"string", "pattern": r"^(?=a)(?!..$)[a-z]+$"});
+    json_schema_check(schema, sample_value, expected);
+}
+
+#[test]
+fn string_lookahead_not_at_start_still_fails() {
+    json_err_test(
+        &json!({"type":"string", "pattern": r"^a(?!b)"}),
+        "look-around",
+    );
+}
