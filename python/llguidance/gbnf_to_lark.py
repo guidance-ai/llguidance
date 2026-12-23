@@ -74,6 +74,18 @@ class RegexNode(ASTNode):
 
 
 @dataclass
+class AnyCharNode(ASTNode):
+    def is_terminal(self) -> bool:
+        # Terminals match greedily, so one that can match any character
+        # would also consume whatever follows it in the grammar
+        return False
+
+    def __str__(self) -> str:
+        # GBNF "." matches any character, while /./ does not match "\n"
+        return "/(?s:.)/"
+
+
+@dataclass
 class RuleRefNode(ASTNode):
     name: str
     target: Optional["RuleNode"] = None
@@ -380,7 +392,7 @@ class GrammarParser:
                 node, pos = self._parse_group(pos, is_nested=is_nested)
                 nodes.append(node)
             elif pos.current() == ".":
-                nodes.append(RegexNode("."))
+                nodes.append(AnyCharNode())
                 pos = pos.advance()
             elif self._is_word_char(pos.current()):
                 name, pos = self._parse_name(pos)
