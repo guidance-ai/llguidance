@@ -120,6 +120,20 @@ def test_gbnf_nested_repetition(expression: str, passing: List[str], failing: Li
     check_grammar(grammar, passing, failing)
 
 
+@pytest.mark.parametrize(
+    "grammar, passing, failing",
+    [
+        ("root ::= .", ["a", "\n", "\r", "\u00e9"], ["ab", "\n\n", "FINAL_REJECT:"]),
+        ('root ::= "<t>" .* "</t>"', ["<t></t>", "<t>a\nb\n</t>"], ["a", "FINAL_REJECT:<t>\n"]),
+        ('root ::= any "\\nEND"\nany ::= .*', ["a\nEND", "a\nb\nEND"], ["FINAL_REJECT:a\n", "FINAL_REJECT:END"]),
+        ('root ::= any "</t>"\nany ::= .*', ["</t>", "a\n</t>"], ["FINAL_REJECT:a\n</t"]),
+        ('root ::= any "x"\nany ::= .{2}', ["\n\nx", "a\nx"], ["\n\n\n", "FINAL_REJECT:a\n"]),
+    ],
+)
+def test_gbnf_dot_matches_newline(grammar: str, passing: List[str], failing: List[str]) -> None:
+    check_grammar(grammar_from("gbnf", grammar), passing, failing)
+
+
 def test_json() -> None:
     grm = LLMatcher.grammar_from_json_schema({"type": "object"},
                                              {"whitespace_flexible": False})
