@@ -2793,6 +2793,7 @@ name = "toktrie_hf_tokenizers"
 version = "1.11.0"
 dependencies = [
  "anyhow",
+ "llguidance",
  "log",
  "rstest",
  "serde",
