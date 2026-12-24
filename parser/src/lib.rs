@@ -81,7 +81,7 @@ mod lark;
 pub use regex_rewrite::regex_to_lark;
 
 #[cfg(feature = "wasm")]
-pub use instant::Instant;
+pub use web_time::Instant;
 
 #[cfg(not(feature = "wasm"))]
 pub use std::time::Instant;
