@@ -43,34 +43,64 @@ pub trait TokenizerEnv: Send {
                 result.extend_from_slice(&new_tokens);
                 idx += normal_len;
             }
-            idx += 1; // skip ff
-            if idx + 2 < s.len() && s[idx] == b'<' {
-                // tokenize \xff<foobar> as special token <foobar>
-                let spec_len = s[idx..std::cmp::min(s.len(), idx + 100)]
-                    .iter()
-                    .position(|&x| x == b'>');
-                if let Some(mut spec_len) = spec_len {
-                    spec_len += 1;
-                    let spec_token = &s[idx - 1..idx + spec_len];
-                    if let Some(id) = trie.token_id_at_bytes(spec_token) {
-                        result.push(id);
-                        num_fixed_tokens = result.len();
-                        idx += spec_len;
-                    }
-                }
-            } else if idx < s.len() {
-                // tokenize \xff[1234] as token 1234
-                if let Some((n_bytes, tok_id)) = parse_numeric_token(&s[idx..]) {
-                    if tok_id < trie.vocab_size() as u32 {
-                        result.push(tok_id);
-                        num_fixed_tokens = result.len();
-                        idx += n_bytes;
-                    }
-                }
+            if idx >= s.len() {
+                break;
+            }
+            if let Some((consumed, id)) = parse_marker_token(trie, &s[idx..]) {
+                result.push(id);
+                num_fixed_tokens = result.len();
+                idx += consumed;
+            } else {
+                idx += 1; // skip unrecognized ff
             }
         }
 
         (result, num_fixed_tokens)
+    }
+
+    /// Like [`tokenize_bytes_marker`](Self::tokenize_bytes_marker), but validates
+    /// every plain (non-`0xFF`) byte segment against `TokTrie` so that only
+    /// non-empty, non-special tokens whose trie bytes exactly match the input
+    /// are emitted.
+    ///
+    /// Returns `(tokens, num_fixed_tokens, covered_bytes)` where `tokens`
+    /// exactly encodes `s[..covered_bytes]`. If a plain segment cannot be
+    /// encoded exactly in `TokTrie` (or an unrecognized `0xFF` byte is
+    /// encountered), tokenization stops and `covered_bytes < s.len()` leaves the
+    /// remaining suffix pending for the caller.
+    fn tokenize_bytes_marker_exact(&self, s: &[u8]) -> (Vec<TokenId>, usize, usize) {
+        let mut idx = 0;
+        let ff = TokTrie::SPECIAL_TOKEN_MARKER;
+        let mut result = Vec::new();
+        let trie = self.tok_trie();
+        let mut num_fixed_tokens = 0;
+        while idx < s.len() {
+            let normal_len = s[idx..]
+                .iter()
+                .position(|&x| x == ff)
+                .unwrap_or(s.len() - idx);
+            if normal_len != 0 {
+                let slice = &s[idx..idx + normal_len];
+                let (plain_tokens, covered) = tokenize_plain_slice(self, slice);
+                result.extend_from_slice(&plain_tokens);
+                idx += covered;
+                if covered < normal_len {
+                    break;
+                }
+            }
+            if idx >= s.len() {
+                break;
+            }
+            if let Some((consumed, id)) = parse_marker_token(trie, &s[idx..]) {
+                result.push(id);
+                num_fixed_tokens = result.len();
+                idx += consumed;
+            } else {
+                break;
+            }
+        }
+
+        (result, num_fixed_tokens, idx)
     }
 
     /// Tokenize a string coming from user. It may or may not interpret <|special_tokens|> as special.
@@ -143,6 +173,123 @@ pub fn parse_numeric_token(s: &[u8]) -> Option<(usize, TokenId)> {
         }
     }
     None
+}
+
+fn parse_marker_token(trie: &TokTrie, s: &[u8]) -> Option<(usize, TokenId)> {
+    debug_assert_eq!(s.first().copied(), Some(TokTrie::SPECIAL_TOKEN_MARKER));
+    if s.len() > 3 && s[1] == b'<' {
+        // tokenize \xff<foobar> as special token <foobar>
+        let spec_len = s[1..std::cmp::min(s.len(), 101)]
+            .iter()
+            .position(|&x| x == b'>')?;
+        let spec_token = &s[..spec_len + 2];
+        let id = trie.token_id_at_bytes(spec_token)?;
+        Some((spec_len + 2, id))
+    } else if s.len() > 1 {
+        // tokenize \xff[1234] as token 1234
+        let (n_bytes, tok_id) = parse_numeric_token(&s[1..])?;
+        if tok_id < trie.vocab_size() as u32 {
+            Some((n_bytes + 1, tok_id))
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+}
+
+fn tokenize_plain_slice<E: TokenizerEnv + ?Sized>(env: &E, slice: &[u8]) -> (Vec<TokenId>, usize) {
+    let trie = env.tok_trie();
+    let cb_tokens = env.tokenize_bytes(slice);
+
+    let mut prefix: Vec<TokenId> = Vec::with_capacity(cb_tokens.len());
+    let mut left_tok = 0;
+    let mut left_pos = 0;
+
+    while left_tok < cb_tokens.len() {
+        let t = cb_tokens[left_tok];
+        let tb = trie.token(t);
+        if !tb.is_empty()
+            && tb[0] != TokTrie::SPECIAL_TOKEN_MARKER
+            && slice[left_pos..].starts_with(tb)
+        {
+            prefix.push(t);
+            left_pos += tb.len();
+            left_tok += 1;
+        } else if tb.len() > 1
+            && tb[0] == TokTrie::SPECIAL_TOKEN_MARKER
+            && slice[left_pos..].starts_with(&tb[1..])
+        {
+            if let Some(repaired) = trie.tokenize_exact(&tb[1..]) {
+                prefix.extend_from_slice(&repaired);
+                left_pos += tb.len() - 1;
+                left_tok += 1;
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+
+    if left_pos == slice.len() {
+        return (prefix, slice.len());
+    }
+
+    // Match trailing callback tokens against the end of `slice[left_pos..]` so
+    // fallback repair is limited to the span that actually differs.
+    let mut suffix: Vec<TokenId> = Vec::new();
+    let mut right_tok = cb_tokens.len();
+    let mut right_pos = slice.len();
+
+    while right_tok > left_tok && right_pos > left_pos {
+        let t = cb_tokens[right_tok - 1];
+        let tb = trie.token(t);
+        if !tb.is_empty()
+            && tb[0] != TokTrie::SPECIAL_TOKEN_MARKER
+            && slice[left_pos..right_pos].ends_with(tb)
+        {
+            suffix.push(t);
+            right_pos -= tb.len();
+            right_tok -= 1;
+        } else if tb.len() > 1
+            && tb[0] == TokTrie::SPECIAL_TOKEN_MARKER
+            && slice[left_pos..right_pos].ends_with(&tb[1..])
+        {
+            if let Some(repaired) = trie.tokenize_exact(&tb[1..]) {
+                for &rt in repaired.iter().rev() {
+                    suffix.push(rt);
+                }
+                right_pos -= tb.len() - 1;
+                right_tok -= 1;
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+
+    if let Some(mid) = trie.tokenize_exact(&slice[left_pos..right_pos]) {
+        prefix.extend_from_slice(&mid);
+        prefix.extend(suffix.into_iter().rev());
+        return (prefix, slice.len());
+    }
+
+    if right_pos < slice.len() {
+        if let Some(rest) = trie.tokenize_exact(&slice[left_pos..]) {
+            prefix.extend_from_slice(&rest);
+            return (prefix, slice.len());
+        }
+    }
+
+    if left_pos > 0 {
+        if let Some(all) = trie.tokenize_exact(slice) {
+            return (all, slice.len());
+        }
+    }
+
+    (prefix, left_pos)
 }
 
 pub struct ApproximateTokEnv {
