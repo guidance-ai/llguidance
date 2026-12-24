@@ -518,10 +518,13 @@ impl LlgTokenizerInitV2 {
 /// then override individual fields as needed.
 #[derive(Clone)]
 #[repr(C)]
-pub struct LlgConstraintInit {
-    /// The tokenizer to use, created with [`llg_new_tokenizer()`] or
-    /// [`llg_new_tokenizer_v2()`].
-    pub tokenizer: *const LlgTokenizer,
+pub struct LlgConstraintInit<'a> {
+    /// The tokenizer to use, created with [`llg_new_tokenizer()`],
+    /// [`llg_new_tokenizer_v2()`], or [`llg_clone_tokenizer()`].
+    ///
+    /// From C, this must be null or a valid, unfreed pointer returned by one of
+    /// those constructors that outlives any call using this struct.
+    pub tokenizer: Option<&'a LlgTokenizer>,
     /// The log level for the buffer that is kept inside the constraint.
     /// 0 — no logging, 1 — warnings only, 2 — info.
     pub log_buffer_level: u32,
@@ -538,7 +541,7 @@ pub struct LlgConstraintInit {
     pub limits: ParserLimits,
 }
 
-impl LlgConstraintInit {
+impl<'a> LlgConstraintInit<'a> {
     /// Build a [`Logger`] from the configured log levels.
     pub fn logger(&self) -> Logger {
         Logger::new(self.log_buffer_level, self.log_stderr_level)
@@ -556,13 +559,12 @@ impl LlgConstraintInit {
 
     /// Return a reference to the [`ParserFactory`] from the stored tokenizer.
     ///
-    /// Returns an error if the tokenizer pointer is null.
-    pub fn factory(&self) -> Result<&ParserFactory> {
-        if self.tokenizer.is_null() {
+    /// Returns an error if the tokenizer is `None` (null in C).
+    pub fn factory(&self) -> Result<&'a ParserFactory> {
+        let Some(tokenizer) = self.tokenizer else {
             bail!("Tokenizer is null");
-        }
-        // SAFETY: the C caller needs to ensure that the tokenizer remains valid
-        Ok(unsafe { &(*self.tokenizer).factory })
+        };
+        Ok(&tokenizer.factory)
     }
 
     /// Compile `grammar` into a [`TokenParser`].
@@ -705,8 +707,8 @@ unsafe fn c_str_to_str<'a>(c_str: *const c_char, info: &str) -> Result<&'a str> 
         .map_err(|_| anyhow::anyhow!("Invalid UTF-8 in {}", info))
 }
 
-fn new_constraint_str_cstr(
-    init: &LlgConstraintInit,
+unsafe fn new_constraint_str_cstr(
+    init: &LlgConstraintInit<'_>,
     constraint_type: &str,
     data: *const c_char,
 ) -> Result<Constraint> {
@@ -715,8 +717,8 @@ fn new_constraint_str_cstr(
     init.build_constraint(grammar)
 }
 
-fn new_constraint_cstr_cstr(
-    init: &LlgConstraintInit,
+unsafe fn new_constraint_cstr_cstr(
+    init: &LlgConstraintInit<'_>,
     constraint_type: *const c_char,
     data: *const c_char,
 ) -> Result<Constraint> {
@@ -726,13 +728,13 @@ fn new_constraint_cstr_cstr(
     init.build_constraint(grammar)
 }
 
-fn new_constraint_tagged(
-    init: &LlgConstraintInit,
+unsafe fn new_constraint_tagged(
+    init: &LlgConstraintInit<'_>,
     constraint_type: &str,
     data: *const c_char,
 ) -> *mut LlgConstraint {
     ffi_guard_constraint(AssertUnwindSafe(|| {
-        constraint_to_llg(new_constraint_str_cstr(init, constraint_type, data))
+        constraint_to_llg(unsafe { new_constraint_str_cstr(init, constraint_type, data) })
     }))
 }
 
@@ -764,9 +766,9 @@ impl LlgConstraint {
 /// and sets all logging to the buffer (retrieve with [`llg_flush_logs()`]).
 /// You still need to set the `tokenizer` field manually.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
-pub extern "C" fn llg_constraint_init_set_defaults(
-    init: &mut LlgConstraintInit,
-    tokenizer: *const LlgTokenizer,
+pub extern "C" fn llg_constraint_init_set_defaults<'a>(
+    init: &mut LlgConstraintInit<'a>,
+    tokenizer: Option<&'a LlgTokenizer>,
 ) {
     *init = LlgConstraintInit {
         tokenizer,
@@ -797,49 +799,64 @@ pub fn constraint_to_llg(c: Result<Constraint>) -> *mut LlgConstraint {
 /// Create a new constraint from a grammar JSON string.
 ///
 /// Always returns a non-null value. Call [`llg_get_error()`] on the result to
-/// check for errors.
+/// check for errors. A null or non-UTF-8 `llguidance` string is reported as an
+/// error.
+///
+/// # Safety
+/// - `llguidance`, if non-null, must point to a valid NUL-terminated C string.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
-pub extern "C" fn llg_new_constraint(
-    init: &LlgConstraintInit,
+pub unsafe extern "C" fn llg_new_constraint(
+    init: &LlgConstraintInit<'_>,
     llguidance: *const c_char,
 ) -> *mut LlgConstraint {
-    new_constraint_tagged(init, "llguidance", llguidance)
+    unsafe { new_constraint_tagged(init, "llguidance", llguidance) }
 }
 
 /// Create a new constraint from a regular expression.
 ///
 /// Always returns a non-null value. Call [`llg_get_error()`] on the result to
-/// check for errors.
+/// check for errors. A null or non-UTF-8 `regex` string is reported as an
+/// error.
+///
+/// # Safety
+/// - `regex`, if non-null, must point to a valid NUL-terminated C string.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
-pub extern "C" fn llg_new_constraint_regex(
-    init: &LlgConstraintInit,
+pub unsafe extern "C" fn llg_new_constraint_regex(
+    init: &LlgConstraintInit<'_>,
     regex: *const c_char,
 ) -> *mut LlgConstraint {
-    new_constraint_tagged(init, "regex", regex)
+    unsafe { new_constraint_tagged(init, "regex", regex) }
 }
 
 /// Create a new constraint from a JSON schema.
 ///
 /// Always returns a non-null value. Call [`llg_get_error()`] on the result to
-/// check for errors.
+/// check for errors. A null or non-UTF-8 `json_schema` string is reported as an
+/// error.
+///
+/// # Safety
+/// - `json_schema`, if non-null, must point to a valid NUL-terminated C string.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
-pub extern "C" fn llg_new_constraint_json(
-    init: &LlgConstraintInit,
+pub unsafe extern "C" fn llg_new_constraint_json(
+    init: &LlgConstraintInit<'_>,
     json_schema: *const c_char,
 ) -> *mut LlgConstraint {
-    new_constraint_tagged(init, "json_schema", json_schema)
+    unsafe { new_constraint_tagged(init, "json_schema", json_schema) }
 }
 
 /// Create a new constraint from a Lark grammar.
 ///
 /// Always returns a non-null value. Call [`llg_get_error()`] on the result to
-/// check for errors.
+/// check for errors. A null or non-UTF-8 `lark` string is reported as an error.
+///
+/// # Safety
+/// - `lark`, if non-null, must point to a valid NUL-terminated C string.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
-pub extern "C" fn llg_new_constraint_lark(
-    init: &LlgConstraintInit,
+pub unsafe extern "C" fn llg_new_constraint_lark(
+    init: &LlgConstraintInit<'_>,
     lark: *const c_char,
 ) -> *mut LlgConstraint {
-    new_constraint_tagged(init, "lark", lark)
+    unsafe { new_constraint_tagged(init, "lark", lark) }
 }
 
 /// Create a new constraint with a specified type.
@@ -848,15 +865,20 @@ pub extern "C" fn llg_new_constraint_lark(
 /// `"lark"`, `"llguidance"` (or `"guidance"`).
 ///
 /// Always returns a non-null value. Call [`llg_get_error()`] on the result to
-/// check for errors.
+/// check for errors. Null or non-UTF-8 `constraint_type` or `data` strings are
+/// reported as errors.
+///
+/// # Safety
+/// - `constraint_type` and `data`, if non-null, must point to valid
+///   NUL-terminated C strings.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
-pub extern "C" fn llg_new_constraint_any(
-    init: &LlgConstraintInit,
+pub unsafe extern "C" fn llg_new_constraint_any(
+    init: &LlgConstraintInit<'_>,
     constraint_type: *const c_char,
     data: *const c_char,
 ) -> *mut LlgConstraint {
     ffi_guard_constraint(AssertUnwindSafe(|| {
-        constraint_to_llg(new_constraint_cstr_cstr(init, constraint_type, data))
+        constraint_to_llg(unsafe { new_constraint_cstr_cstr(init, constraint_type, data) })
     }))
 }
 
@@ -1564,11 +1586,14 @@ impl LlgMatcher {
 /// - `"llguidance"` or `"guidance"` — data is a list of Lark or JSON schemas
 ///   in JSON format
 ///
+/// Null or non-UTF-8 `constraint_type` or `data` strings are reported as errors.
+///
 /// # Safety
-/// - `constraint_type` and `data` must be valid NUL-terminated UTF-8 C strings.
+/// - `constraint_type` and `data`, if non-null, must point to valid
+///   NUL-terminated C strings.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
 pub unsafe extern "C" fn llg_new_matcher(
-    init: &LlgConstraintInit,
+    init: &LlgConstraintInit<'_>,
     constraint_type: *const c_char,
     data: *const c_char,
 ) -> *mut LlgMatcher {
@@ -1607,8 +1632,8 @@ pub unsafe extern "C" fn llg_new_matcher(
     }
 }
 
-fn validate_grammar(
-    init: &LlgConstraintInit,
+unsafe fn validate_grammar(
+    init: &LlgConstraintInit<'_>,
     constraint_type: *const c_char,
     data: *const c_char,
 ) -> Result<String> {
@@ -1629,21 +1654,23 @@ fn validate_grammar(
 /// See [`llg_new_matcher()`] for the grammar format. Returns 0 on success,
 /// −1 on error, and 1 on warning. The error message or warning is written to
 /// `message`, which is `message_len` bytes long. It is always NUL-terminated.
+/// Null or non-UTF-8 `constraint_type` or `data` strings are reported as errors.
 ///
 /// # Safety
-/// - `constraint_type` and `data` must be valid NUL-terminated UTF-8 C strings.
+/// - `constraint_type` and `data`, if non-null, must point to valid
+///   NUL-terminated C strings.
 /// - `message` must point to a buffer of at least `message_len` bytes.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
 #[must_use]
 pub unsafe extern "C" fn llg_validate_grammar(
-    init: &LlgConstraintInit,
+    init: &LlgConstraintInit<'_>,
     constraint_type: *const c_char,
     data: *const c_char,
     message: *mut c_char,
     message_len: usize,
 ) -> i32 {
     match panic_utils::catch_unwind(AssertUnwindSafe(|| {
-        match validate_grammar(init, constraint_type, data) {
+        match unsafe { validate_grammar(init, constraint_type, data) } {
             Err(e) => {
                 save_error_string(e, message, message_len);
                 Ok(-1)
