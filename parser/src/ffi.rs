@@ -519,8 +519,11 @@ impl LlgTokenizerInitV2 {
 #[derive(Clone)]
 #[repr(C)]
 pub struct LlgConstraintInit<'a> {
-    /// The tokenizer to use, created with [`llg_new_tokenizer()`] or
-    /// [`llg_new_tokenizer_v2()`].
+    /// The tokenizer to use, created with [`llg_new_tokenizer()`],
+    /// [`llg_new_tokenizer_v2()`], or [`llg_clone_tokenizer()`].
+    ///
+    /// From C, this must be null or a valid, unfreed pointer returned by one of
+    /// those constructors that outlives any call using this struct.
     pub tokenizer: Option<&'a LlgTokenizer>,
     /// The log level for the buffer that is kept inside the constraint.
     /// 0 — no logging, 1 — warnings only, 2 — info.
@@ -796,13 +799,11 @@ pub fn constraint_to_llg(c: Result<Constraint>) -> *mut LlgConstraint {
 /// Create a new constraint from a grammar JSON string.
 ///
 /// Always returns a non-null value. Call [`llg_get_error()`] on the result to
-/// check for errors.
+/// check for errors. A null or non-UTF-8 `llguidance` string is reported as an
+/// error.
 ///
 /// # Safety
-/// - `init.tokenizer` must be null or a valid pointer returned by
-///   [`llg_new_tokenizer()`], [`llg_new_tokenizer_v2()`], or
-///   [`llg_clone_tokenizer()`] that has not been freed.
-/// - `llguidance`, if non-null, must be a valid NUL-terminated UTF-8 C string.
+/// - `llguidance`, if non-null, must point to a valid NUL-terminated C string.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
 pub unsafe extern "C" fn llg_new_constraint(
     init: &LlgConstraintInit<'_>,
@@ -814,13 +815,11 @@ pub unsafe extern "C" fn llg_new_constraint(
 /// Create a new constraint from a regular expression.
 ///
 /// Always returns a non-null value. Call [`llg_get_error()`] on the result to
-/// check for errors.
+/// check for errors. A null or non-UTF-8 `regex` string is reported as an
+/// error.
 ///
 /// # Safety
-/// - `init.tokenizer` must be null or a valid pointer returned by
-///   [`llg_new_tokenizer()`], [`llg_new_tokenizer_v2()`], or
-///   [`llg_clone_tokenizer()`] that has not been freed.
-/// - `regex`, if non-null, must be a valid NUL-terminated UTF-8 C string.
+/// - `regex`, if non-null, must point to a valid NUL-terminated C string.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
 pub unsafe extern "C" fn llg_new_constraint_regex(
     init: &LlgConstraintInit<'_>,
@@ -832,13 +831,11 @@ pub unsafe extern "C" fn llg_new_constraint_regex(
 /// Create a new constraint from a JSON schema.
 ///
 /// Always returns a non-null value. Call [`llg_get_error()`] on the result to
-/// check for errors.
+/// check for errors. A null or non-UTF-8 `json_schema` string is reported as an
+/// error.
 ///
 /// # Safety
-/// - `init.tokenizer` must be null or a valid pointer returned by
-///   [`llg_new_tokenizer()`], [`llg_new_tokenizer_v2()`], or
-///   [`llg_clone_tokenizer()`] that has not been freed.
-/// - `json_schema`, if non-null, must be a valid NUL-terminated UTF-8 C string.
+/// - `json_schema`, if non-null, must point to a valid NUL-terminated C string.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
 pub unsafe extern "C" fn llg_new_constraint_json(
     init: &LlgConstraintInit<'_>,
@@ -850,13 +847,10 @@ pub unsafe extern "C" fn llg_new_constraint_json(
 /// Create a new constraint from a Lark grammar.
 ///
 /// Always returns a non-null value. Call [`llg_get_error()`] on the result to
-/// check for errors.
+/// check for errors. A null or non-UTF-8 `lark` string is reported as an error.
 ///
 /// # Safety
-/// - `init.tokenizer` must be null or a valid pointer returned by
-///   [`llg_new_tokenizer()`], [`llg_new_tokenizer_v2()`], or
-///   [`llg_clone_tokenizer()`] that has not been freed.
-/// - `lark`, if non-null, must be a valid NUL-terminated UTF-8 C string.
+/// - `lark`, if non-null, must point to a valid NUL-terminated C string.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
 pub unsafe extern "C" fn llg_new_constraint_lark(
     init: &LlgConstraintInit<'_>,
@@ -871,14 +865,12 @@ pub unsafe extern "C" fn llg_new_constraint_lark(
 /// `"lark"`, `"llguidance"` (or `"guidance"`).
 ///
 /// Always returns a non-null value. Call [`llg_get_error()`] on the result to
-/// check for errors.
+/// check for errors. Null or non-UTF-8 `constraint_type` or `data` strings are
+/// reported as errors.
 ///
 /// # Safety
-/// - `init.tokenizer` must be null or a valid pointer returned by
-///   [`llg_new_tokenizer()`], [`llg_new_tokenizer_v2()`], or
-///   [`llg_clone_tokenizer()`] that has not been freed.
-/// - `constraint_type` and `data`, if non-null, must be valid NUL-terminated
-///   UTF-8 C strings.
+/// - `constraint_type` and `data`, if non-null, must point to valid
+///   NUL-terminated C strings.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
 pub unsafe extern "C" fn llg_new_constraint_any(
     init: &LlgConstraintInit<'_>,
@@ -1594,11 +1586,11 @@ impl LlgMatcher {
 /// - `"llguidance"` or `"guidance"` — data is a list of Lark or JSON schemas
 ///   in JSON format
 ///
+/// Null or non-UTF-8 `constraint_type` or `data` strings are reported as errors.
+///
 /// # Safety
-/// - `init.tokenizer` must be null or a valid pointer returned by
-///   [`llg_new_tokenizer()`], [`llg_new_tokenizer_v2()`], or
-///   [`llg_clone_tokenizer()`] that has not been freed.
-/// - `constraint_type` and `data` must be valid NUL-terminated UTF-8 C strings.
+/// - `constraint_type` and `data`, if non-null, must point to valid
+///   NUL-terminated C strings.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
 pub unsafe extern "C" fn llg_new_matcher(
     init: &LlgConstraintInit<'_>,
@@ -1662,12 +1654,11 @@ unsafe fn validate_grammar(
 /// See [`llg_new_matcher()`] for the grammar format. Returns 0 on success,
 /// −1 on error, and 1 on warning. The error message or warning is written to
 /// `message`, which is `message_len` bytes long. It is always NUL-terminated.
+/// Null or non-UTF-8 `constraint_type` or `data` strings are reported as errors.
 ///
 /// # Safety
-/// - `init.tokenizer` must be null or a valid pointer returned by
-///   [`llg_new_tokenizer()`], [`llg_new_tokenizer_v2()`], or
-///   [`llg_clone_tokenizer()`] that has not been freed.
-/// - `constraint_type` and `data` must be valid NUL-terminated UTF-8 C strings.
+/// - `constraint_type` and `data`, if non-null, must point to valid
+///   NUL-terminated C strings.
 /// - `message` must point to a buffer of at least `message_len` bytes.
 #[cfg_attr(feature = "ffi-export-symbols", no_mangle)]
 #[must_use]
