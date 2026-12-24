@@ -21,6 +21,16 @@ pub struct TopLevelGrammar {
     pub max_tokens: Option<usize>,
 }
 
+/// Result of compiling one original top-level root. `Compiled` reports normal
+/// compilation, not a general proof of JSON Schema satisfiability.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrammarRootStatus {
+    Compiled,
+    /// JSON root is semantically unsatisfiable according to the canonical
+    /// compiler or has no possible finite production in the linked graph.
+    NoInstances,
+}
+
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone)]
 pub enum GrammarInit {

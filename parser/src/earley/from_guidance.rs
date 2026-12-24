@@ -4,7 +4,9 @@ use std::{sync::Arc, vec};
 use super::grammar::SymIdx;
 use super::lexerspec::LexerSpec;
 use super::{CGrammar, Grammar};
-use crate::api::{GrammarId, GrammarInit, GrammarWithLexer, ParserLimits, TopLevelGrammar};
+use crate::api::{
+    GrammarId, GrammarInit, GrammarRootStatus, GrammarWithLexer, ParserLimits, TopLevelGrammar,
+};
 use crate::earley::lexerspec::LexemeClass;
 use crate::Instant;
 use crate::{loginfo, JsonCompileOptions, Logger};
@@ -14,14 +16,19 @@ use toktrie::TokEnv;
 
 struct CompileCtx {
     builder: Option<GrammarBuilder>,
+    allow_empty_json_roots: bool,
     grammar_by_idx: HashMap<GrammarId, usize>,
     grammar_roots: Vec<(SymIdx, LexemeClass)>,
 }
 
 impl CompileCtx {
-    fn run_one(&mut self, input: GrammarWithLexer) -> Result<(SymIdx, LexemeClass)> {
+    fn run_one(
+        &mut self,
+        input: GrammarWithLexer,
+    ) -> Result<(SymIdx, LexemeClass, GrammarRootStatus)> {
         let builder = std::mem::take(&mut self.builder).unwrap();
 
+        let mut status = GrammarRootStatus::Compiled;
         let res = if let Some(lark) = input.lark_grammar {
             #[cfg(feature = "lark")]
             {
@@ -38,7 +45,16 @@ impl CompileCtx {
                 bail!("lark_grammar is not supported in this build")
             }
         } else if let Some(json_schema) = input.json_schema {
-            JsonCompileOptions::default().json_to_llg_with_overrides(builder, json_schema)?
+            let (result, no_instances) = JsonCompileOptions::default()
+                .json_to_llg_with_overrides_mode(
+                    builder,
+                    json_schema,
+                    self.allow_empty_json_roots,
+                )?;
+            if no_instances {
+                status = GrammarRootStatus::NoInstances;
+            }
+            result
         } else {
             bail!("grammar must have either lark_grammar or json_schema");
         };
@@ -50,10 +66,19 @@ impl CompileCtx {
         // restore builder
         self.builder = Some(res.builder);
 
-        Ok((res.start_node, grammar_id))
+        Ok((res.start_node, grammar_id, status))
     }
 
-    fn run(mut self, input: TopLevelGrammar) -> Result<(Grammar, LexerSpec)> {
+    fn run(
+        mut self,
+        input: TopLevelGrammar,
+    ) -> Result<(Grammar, LexerSpec, Vec<GrammarRootStatus>)> {
+        let mut statuses = Vec::with_capacity(input.grammars.len());
+        let json_roots = input
+            .grammars
+            .iter()
+            .map(|root| root.json_schema.is_some())
+            .collect::<Vec<_>>();
         for (idx, grm) in input.grammars.iter().enumerate() {
             if grm.lark_grammar.is_none() && grm.json_schema.is_none() {
                 bail!("grammar must have either lark_grammar or json_schema");
@@ -68,8 +93,9 @@ impl CompileCtx {
         }
 
         for (idx, grm) in input.grammars.into_iter().enumerate() {
-            let v = self.run_one(grm)?;
-            self.grammar_roots[idx] = v;
+            let (start, class, status) = self.run_one(grm)?;
+            self.grammar_roots[idx] = (start, class);
+            statuses.push(status);
         }
 
         let grammar_by_idx: HashMap<GrammarId, (SymIdx, LexemeClass)> = self
@@ -84,11 +110,22 @@ impl CompileCtx {
         let mut lexer_spec = builder.regex.spec;
 
         grammar.resolve_grammar_refs(&mut lexer_spec, &grammar_by_idx)?;
+        if self.allow_empty_json_roots {
+            // One linear worklist for the entire linked graph. A failed
+            // definition can be optional, so classify actual root production
+            // rather than treating every definition error as a root error.
+            let productive = grammar.possibly_productive_symbols();
+            for (index, status) in statuses.iter_mut().enumerate() {
+                if json_roots[index] && !productive[self.grammar_roots[index].0.as_usize()] {
+                    *status = GrammarRootStatus::NoInstances;
+                }
+            }
+        }
 
         assert!(lexer_spec.grammar_warnings.is_empty());
         lexer_spec.grammar_warnings = warnings;
 
-        Ok((grammar, lexer_spec))
+        Ok((grammar, lexer_spec, statuses))
     }
 }
 
@@ -142,6 +179,36 @@ impl ValidationResult {
     }
 }
 
+impl TopLevelGrammar {
+    /// Compile all roots once with one cumulative builder and the supplied limits.
+    /// Typed semantic JSON unsatisfiability becomes an empty named root or
+    /// definition. Linked roots without a possible finite production are empty;
+    /// policy, malformed/unsupported schema, resource and panic errors are not
+    /// classified as emptiness. Status entries retain original grammar order.
+    ///
+    /// The returned Internal grammar is ready for ParserFactory. Use the same
+    /// limits for parser execution; these limits are not a whole-Host/RSS budget.
+    /// This low-level Internal value contains only the compiled grammar, not
+    /// the outer `max_tokens` policy. Use
+    /// [`crate::ParserFactory::create_parser_with_empty_json_roots`] to preserve
+    /// that token limit when constructing a parser.
+    pub fn compile_with_empty_json_roots(
+        self,
+        tok_env: Option<TokEnv>,
+        limits: ParserLimits,
+    ) -> Result<(GrammarInit, Vec<GrammarRootStatus>)> {
+        ensure!(!self.grammars.is_empty(), "empty grammars array");
+        let ctx = CompileCtx {
+            builder: Some(GrammarBuilder::new(tok_env, limits)),
+            allow_empty_json_roots: true,
+            grammar_by_idx: HashMap::default(),
+            grammar_roots: vec![(SymIdx::BOGUS, LexemeClass::ROOT); self.grammars.len()],
+        };
+        let (grammar, lexer, statuses) = ctx.run(self)?;
+        Ok((GrammarInit::Internal(grammar, lexer), statuses))
+    }
+}
+
 impl GrammarInit {
     pub fn to_internal(
         self,
@@ -158,11 +225,12 @@ impl GrammarInit {
 
                 let ctx = CompileCtx {
                     builder: Some(builder),
+                    allow_empty_json_roots: false,
                     grammar_by_idx: HashMap::default(),
                     grammar_roots: vec![(SymIdx::BOGUS, LexemeClass::ROOT); input.grammars.len()],
                 };
 
-                ctx.run(input)
+                ctx.run(input).map(|(grammar, lexer, _)| (grammar, lexer))
             }
         }
     }
