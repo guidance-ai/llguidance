@@ -20,6 +20,30 @@ macro_rules! ipv6_address {
     };
 }
 
+// RFC 3339 section 5.6 / 5.7 time:
+// - Normal seconds (00-59) are allowed at any valid HH:MM with any valid offset.
+// - Leap second (:60) with UTC offset (Z/z/+00:00/-00:00) is only valid at 23:59:60.
+// - Leap second (:60) with a non-zero numeric offset is allowed at any HH:MM
+//   (exact local-minus-offset == 23:59 modular arithmetic would expand the DFA
+//   across all 1,440 hour:minute pairs).
+macro_rules! rfc3339_time {
+    () => {
+        concat!(
+            r"(?:",
+            r"(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]",
+            r"(?:\.[0-9]+)?",
+            r"(?:[zZ]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])",
+            r"|",
+            r"23:59:60(?:\.[0-9]+)?(?:[zZ]|[+-]00:00)",
+            r"|",
+            r"(?:[01][0-9]|2[0-3]):[0-5][0-9]:60",
+            r"(?:\.[0-9]+)?",
+            r"[+-](?:(?:0[1-9]|1[0-9]|2[0-3]):[0-5][0-9]|00:(?:0[1-9]|[1-5][0-9]))",
+            r")"
+        )
+    };
+}
+
 pub fn lookup_format(name: &str) -> Option<&str> {
     let r = match name {
         "date-time" => concat!(
@@ -30,17 +54,10 @@ pub fn lookup_format(name: &str) -> Option<&str> {
             r"(?:02)-(?:0[1-9]|1[0-9]|2[0-9])",                // February up to 29 days
             r"))",
             r"[tT](?P<time>",
-            r"(?:[01][0-9]|2[0-3]):[0-5][0-9]:", // Hours, Minutes
-            r"(?:[0-5][0-9]|60)",                // Seconds (including leap second 60)
-            r"(?P<time_fraction>\.[0-9]+)?",     // Optional fractional seconds
-            r"(?P<time_zone>",
-            r"[zZ]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9]", // Time zone
-            r")",
+            rfc3339_time!(),
             r")"
         ),
-        "time" => {
-            r"(?:[01][0-9]|2[0-3]):[0-5][0-9]:(?:[0-5][0-9]|60)(?P<time_fraction>\.[0-9]+)?(?P<time_zone>[zZ]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
-        }
+        "time" => rfc3339_time!(),
         "date" => concat!(
             r"(?:[0-9]{4}-(?:0[13578]|1[02])-(?:0[1-9]|[12][0-9]|3[01]))|", // Months with 31 days
             r"(?:[0-9]{4}-(?:0[469]|11)-(?:0[1-9]|[12][0-9]|30))|",         // Months with 30 days

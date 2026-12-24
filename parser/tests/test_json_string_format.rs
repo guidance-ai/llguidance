@@ -58,6 +58,11 @@ pub fn valid_date_time(#[case] s: &str) {
 #[case("2020-13-01T00:00:00Z")] // RFC 3339 §5.7: month must be 01-12
 #[case("1963-06-1\u{09ea}T00:00:00Z")] // Python tests: non-ASCII Bengali ৪ in date portion
 #[case("1963-06-11T0\u{09ea}:00:00Z")] // Python tests: non-ASCII Bengali ৪ in time portion
+#[case("1998-12-31T23:58:60Z")] // RFC 3339 §5.7: UTC leap second only valid at minute 59
+#[case("1998-12-31T22:59:60Z")] // RFC 3339 §5.7: UTC leap second only valid at hour 23
+#[case("1995-07-29t00:26:60z")] // RFC 3339 §5.7: lowercase UTC leap second outside 23:59
+#[case("1998-12-31T23:58:60+00:00")] // RFC 3339 §5.7: +00:00 leap second only valid at 23:59
+#[case("1998-12-31T22:59:60-00:00")] // RFC 3339 §5.7: -00:00 leap second only valid at 23:59
 pub fn bad_date_time(#[case] s: &str) {
     let schema = json!({"type":"string", "format":"date-time"});
     json_schema_check(&schema, &json!(s), false);
@@ -102,6 +107,12 @@ pub fn valid_time(#[case] s: &str) {
 #[case("ab:cd:ef")] // Python tests: "contains letters"
 #[case("1\u{09e8}:00:00Z")] // Python tests: non-ASCII Bengali ২ in hour
 #[case("08:30:06-8:000")] // Python tests: "time-offset digits must be two digits"
+#[case("22:59:60Z")] // RFC 3339 §5.7: UTC leap second only valid at hour 23
+#[case("23:58:60Z")] // RFC 3339 §5.7: UTC leap second only valid at minute 59
+#[case("12:30:60Z")] // RFC 3339 §5.7: UTC leap second at arbitrary time
+#[case("00:26:60z")] // RFC 3339 §5.7: lowercase UTC leap second outside 23:59
+#[case("22:59:60+00:00")] // RFC 3339 §5.7: +00:00 leap second only valid at 23:59
+#[case("23:58:60-00:00")] // RFC 3339 §5.7: -00:00 leap second only valid at 23:59
 pub fn bad_time(#[case] s: &str) {
     let schema = json!({"type":"string", "format":"time"});
     json_schema_check(&schema, &json!(s), false);
@@ -488,23 +499,21 @@ pub fn bad_uri(#[case] s: &str) {
 // They document known regex limitations. When the regex is improved, flip
 // `true` → `false` and move the case to the corresponding `bad_*` function.
 
-// TODO: The date-time regex allows second=60 at any hour:minute, but RFC 3339 §5.7
-// restricts leap seconds to 23:59:60 UTC (shifted by offset for other time zones).
+// TODO: The date-time regex still allows non-leap Feb 29 and non-zero offset
+// leap seconds whose local-minus-offset != 23:59 UTC (UTC Z/z/±00:00 leap
+// seconds are restricted to 23:59:60).
 #[rstest]
-#[case("1998-12-31T23:58:60Z")] // RFC 3339 §5.7: leap second only valid at minute 59
-#[case("1998-12-31T22:59:60Z")] // RFC 3339 §5.7: leap second only valid at hour 23
 #[case("2021-02-29T12:00:00Z")] // RFC 3339 §5.7 + Appendix C: 2021 is not a leap year
+#[case("1998-12-31T23:59:60+01:00")] // RFC 3339 §5.7: 22:59:60 UTC (non-zero offset arithmetic not checked)
 pub fn regex_accepts_but_invalid_date_time(#[case] s: &str) {
     let schema = json!({"type":"string", "format":"date-time"});
     json_schema_check(&schema, &json!(s), true);
 }
 
-// TODO: Same leap-second limitation as date-time — the time regex allows :60
-// at any hour:minute.
+// TODO: Non-zero offset leap-second arithmetic (local - offset == 23:59 UTC)
+// is not checked in regex; UTC Z/z/±00:00 leap seconds are restricted to 23:59:60.
 #[rstest]
-#[case("22:59:60Z")] // RFC 3339 §5.7: leap second only valid at hour 23
-#[case("23:58:60Z")] // RFC 3339 §5.7: leap second only valid at minute 59
-#[case("12:30:60Z")] // RFC 3339 §5.7: leap second at arbitrary time
+#[case("23:59:60+01:00")] // RFC 3339 §5.7: 22:59:60 UTC (non-zero offset arithmetic not checked)
 pub fn regex_accepts_but_invalid_time(#[case] s: &str) {
     let schema = json!({"type":"string", "format":"time"});
     json_schema_check(&schema, &json!(s), true);
