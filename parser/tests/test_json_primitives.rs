@@ -46,15 +46,16 @@ fn boolean_failures(#[case] sample_value: &Value) {
 #[case::zero(&json!(0))]
 #[case::large(&json!(10001))]
 #[case::negative_large(&json!(-20002))]
+// zero-fraction spellings are valid integers (JSON Schema 2020-12 §6.1.1, #475)
+#[case::float(&json!(1.0))]
+#[case::negative_float(&json!(-1.0))]
 fn integer(#[case] sample_value: &Value) {
     let schema = &json!({"type":"integer"});
     json_schema_check(schema, sample_value, true);
 }
 
 #[rstest]
-#[case::float(&json!(1.0))]
 #[case::string_one(&json!("1"))]
-#[case::negative_float(&json!(-1.0))]
 #[case::string_zero(&json!("0"))]
 fn integer_failures(#[case] sample_value: &Value) {
     let schema = &json!({"type":"integer"});
@@ -708,4 +709,36 @@ fn non_integer_length_bounds(#[case] keyword: &str, #[case] value: f64) {
         &schema,
         &format!("Expected positive integer for '{keyword}', got {value:?}"),
     );
+}
+
+// Issue 475: JSON Schema 2020-12 §6.1.1 defines integer as "a number with a
+// zero fractional part", so 0.0 and 1.0 are valid spellings for
+// {"type": "integer"}; multipleOf: 1.0 likewise accepts any zero-fraction
+// spelling of a multiple.
+#[rstest]
+#[case(0.0, true)]
+#[case(1.0, true)]
+#[case(2.0, true)]
+#[case(42.0, true)]
+#[case(0.5, false)]
+#[case(1.5, false)]
+#[case(2.10, false)]
+fn integer_zero_fraction_spelling(#[case] test_value: f64, #[case] expected_pass: bool) {
+    // See also issue 475
+    let schema = &json!({"type": "integer"});
+    json_schema_check(schema, &json!(test_value), expected_pass);
+}
+
+#[rstest]
+#[case(0.0, true)]
+#[case(1.0, true)]
+#[case(3.0, true)]
+#[case(33.0, true)]
+#[case(1.5, false)]
+#[case(2.5, false)]
+fn multipleof_one_zero_fraction(#[case] test_value: f64, #[case] expected_pass: bool) {
+    // See also issue 475
+    const MULTIPLE_OF: f64 = 1.0;
+    let schema = &json!({"type": "number", "multipleOf": MULTIPLE_OF});
+    json_schema_check(schema, &json!(test_value), expected_pass);
 }
