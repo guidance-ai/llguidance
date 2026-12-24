@@ -34,6 +34,8 @@ use llg_test_utils::json_schema_check;
 #[case("2020-01-31T23:59:59Z")] // Boundary: 31-day month max day
 #[case("2020-04-30T12:00:00Z")] // Boundary: 30-day month max day
 #[case("2020-02-29T00:00:00Z")] // Boundary: February max day (leap year)
+#[case("2000-02-29T00:00:00Z")] // RFC 3339 Appendix C: century divisible by 400 is a leap year
+#[case("2024-02-29T23:59:59Z")] // Boundary: regular leap year
 #[case("2020-01-01T00:00:00Z")] // Boundary: midnight
 #[case("2020-06-15T10:00:00+23:59")] // Boundary: max positive offset
 pub fn valid_date_time(#[case] s: &str) {
@@ -58,6 +60,10 @@ pub fn valid_date_time(#[case] s: &str) {
 #[case("2020-13-01T00:00:00Z")] // RFC 3339 §5.7: month must be 01-12
 #[case("1963-06-1\u{09ea}T00:00:00Z")] // Python tests: non-ASCII Bengali ৪ in date portion
 #[case("1963-06-11T0\u{09ea}:00:00Z")] // Python tests: non-ASCII Bengali ৪ in time portion
+#[case("2021-02-29T12:00:00Z")] // RFC 3339 §5.7 + Appendix C: 2021 is not a leap year
+#[case("2025-02-29T23:59:59Z")] // RFC 3339 §5.7 + Appendix C: 2025 is not a leap year
+#[case("1900-02-29T00:00:00Z")] // RFC 3339 Appendix C: century year not divisible by 400
+#[case("2100-02-29T00:00:00Z")] // RFC 3339 Appendix C: century year not divisible by 400
 pub fn bad_date_time(#[case] s: &str) {
     let schema = json!({"type":"string", "format":"date-time"});
     json_schema_check(&schema, &json!(s), false);
@@ -111,6 +117,10 @@ pub fn bad_time(#[case] s: &str) {
 #[case("1963-06-19")] // Original: valid date
 #[case("2020-01-31")] // Test Suite: "a valid date string with 31 days in January"
 #[case("2020-02-29")] // Test Suite: "a valid date string with 29 days in February (leap)"
+#[case("2000-02-29")] // RFC 3339 Appendix C: century divisible by 400 is a leap year
+#[case("0000-02-29")] // RFC 3339 Appendix C: year 0000 is divisible by 400
+#[case("2400-02-29")] // RFC 3339 Appendix C: century divisible by 400 is a leap year
+#[case("2024-02-29")] // Boundary: regular leap year
 #[case("2020-03-31")] // Test Suite: "a valid date string with 31 days in March"
 #[case("2020-04-30")] // Test Suite: "a valid date string with 30 days in April"
 #[case("2020-05-31")] // Test Suite: "a valid date string with 31 days in May"
@@ -145,6 +155,10 @@ pub fn valid_date(#[case] s: &str) {
 #[case("2023-W01")] // Python tests: ISO 8601 / non-RFC 3339: week number implicit day of week
 #[case("2023-W13-2")] // Python tests: ISO 8601 / non-RFC 3339: week number with day of week
 #[case("2022W527")] // Python tests: ISO 8601 / non-RFC 3339: week number rollover to next year
+#[case("2021-02-29")] // Test Suite: "2021 is not a leap year"
+#[case("2025-02-29")] // RFC 3339 §5.7 + Appendix C: 2025 is not a leap year
+#[case("1900-02-29")] // RFC 3339 Appendix C: century year not divisible by 400
+#[case("2100-02-29")] // RFC 3339 Appendix C: century year not divisible by 400
 pub fn bad_date(#[case] s: &str) {
     let schema = json!({"type":"string", "format":"date"});
     json_schema_check(&schema, &json!(s), false);
@@ -493,7 +507,6 @@ pub fn bad_uri(#[case] s: &str) {
 #[rstest]
 #[case("1998-12-31T23:58:60Z")] // RFC 3339 §5.7: leap second only valid at minute 59
 #[case("1998-12-31T22:59:60Z")] // RFC 3339 §5.7: leap second only valid at hour 23
-#[case("2021-02-29T12:00:00Z")] // RFC 3339 §5.7 + Appendix C: 2021 is not a leap year
 pub fn regex_accepts_but_invalid_date_time(#[case] s: &str) {
     let schema = json!({"type":"string", "format":"date-time"});
     json_schema_check(&schema, &json!(s), true);
@@ -507,18 +520,6 @@ pub fn regex_accepts_but_invalid_date_time(#[case] s: &str) {
 #[case("12:30:60Z")] // RFC 3339 §5.7: leap second at arbitrary time
 pub fn regex_accepts_but_invalid_time(#[case] s: &str) {
     let schema = json!({"type":"string", "format":"time"});
-    json_schema_check(&schema, &json!(s), true);
-}
-
-// TODO: The date regex allows Feb 29 for all years. RFC 3339 §5.7 + Appendix C
-// specify that Feb 29 is only valid in leap years (divisible by 4, except
-// centuries not divisible by 400).
-#[rstest]
-#[case("2021-02-29")] // Test Suite: "2021 is not a leap year"
-#[case("1900-02-29")] // RFC 3339 Appendix C: century year not divisible by 400
-#[case("2100-02-29")] // RFC 3339 Appendix C: century year not divisible by 400
-pub fn regex_accepts_but_invalid_date(#[case] s: &str) {
-    let schema = json!({"type":"string", "format":"date"});
     json_schema_check(&schema, &json!(s), true);
 }
 

@@ -20,15 +20,29 @@ macro_rules! ipv6_address {
     };
 }
 
+// RFC 3339 §5.6 / §5.7 / Appendix C full-date (Gregorian leap-year rules:
+// divisible by 4 except centuries not divisible by 400).
+macro_rules! rfc3339_date {
+    () => {
+        concat!(
+            r"(?:",
+            r"[0-9]{4}-(?:",
+            r"(?:0[13578]|1[02])-(?:0[1-9]|[12][0-9]|3[01])|", // 31-day months
+            r"(?:0[469]|11)-(?:0[1-9]|[12][0-9]|30)|",         // 30-day months
+            r"02-(?:0[1-9]|1[0-9]|2[0-8])",                    // February 1-28
+            r")|",
+            r"(?:[0-9]{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29", // Feb 29 on leap years
+            r")"
+        )
+    };
+}
+
 pub fn lookup_format(name: &str) -> Option<&str> {
     let r = match name {
         "date-time" => concat!(
             r"(?P<date>",
-            r"[0-9]{4}-(?:",
-            r"(?:0[13578]|1[02])-(?:0[1-9]|[12][0-9]|3[01])|", // 31-day months
-            r"(?:0[469]|11)-(?:0[1-9]|[12][0-9]|30)|",         // 30-day months
-            r"(?:02)-(?:0[1-9]|1[0-9]|2[0-9])",                // February up to 29 days
-            r"))",
+            rfc3339_date!(),
+            r")",
             r"[tT](?P<time>",
             r"(?:[01][0-9]|2[0-3]):[0-5][0-9]:", // Hours, Minutes
             r"(?:[0-5][0-9]|60)",                // Seconds (including leap second 60)
@@ -41,11 +55,7 @@ pub fn lookup_format(name: &str) -> Option<&str> {
         "time" => {
             r"(?:[01][0-9]|2[0-3]):[0-5][0-9]:(?:[0-5][0-9]|60)(?P<time_fraction>\.[0-9]+)?(?P<time_zone>[zZ]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
         }
-        "date" => concat!(
-            r"(?:[0-9]{4}-(?:0[13578]|1[02])-(?:0[1-9]|[12][0-9]|3[01]))|", // Months with 31 days
-            r"(?:[0-9]{4}-(?:0[469]|11)-(?:0[1-9]|[12][0-9]|30))|",         // Months with 30 days
-            r"(?:[0-9]{4}-02-(?:0[1-9]|1[0-9]|2[0-9]))", // February with up to 29 days
-        ),
+        "date" => rfc3339_date!(),
         "duration" => {
             r"P(?:(?P<dur_date>(?:(?P<dur_year>[0-9]+Y(?:[0-9]+M(?:[0-9]+D)?)?)|(?P<dur_month>[0-9]+M(?:[0-9]+D)?)|(?P<dur_day>[0-9]+D))(?:T(?:(?P<dur_hour>[0-9]+H(?:[0-9]+M(?:[0-9]+S)?)?)|(?P<dur_minute>[0-9]+M(?:[0-9]+S)?)|(?P<dur_second>[0-9]+S)))?)|(?P<dur_time>T(?:(?P<dur_hour2>[0-9]+H(?:[0-9]+M(?:[0-9]+S)?)?)|(?P<dur_minute2>[0-9]+M(?:[0-9]+S)?)|(?P<dur_second2>[0-9]+S)))|(?P<dur_week>[0-9]+W))"
         }
