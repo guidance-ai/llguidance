@@ -80,6 +80,109 @@ fn test_outer_skip_after_once_skip_hits_max_tokens() {
 }
 
 #[test]
+fn test_skip_before_nested_alternative() {
+    // the skip belongs to the outer grammar, and `obj` can still follow it
+    let grammar = r#"
+        start: "f(" arg ("," arg)* ")"
+        arg: NUMBER | NAME | obj
+        obj: %json {
+            "type": "object",
+            "properties": { "a": { "type": "integer" } },
+            "required": ["a"],
+            "additionalProperties": false
+        }
+        NUMBER: /[0-9]+/
+        NAME: /[a-z]+/
+        %ignore /[ ]+/
+    "#;
+
+    lark_str_test_many_quiet(
+        grammar,
+        &["f(1, x)", r#"f( {"a": 1})"#, r#"f(1, {"a": 2} , y)"#],
+        &["f( , x)", r#"f(1, {"b": 2})"#],
+    );
+}
+
+#[test]
+fn test_repeated_skip_before_nested_alternative() {
+    let grammar = r#"
+        start: "x" (sub | "c") "."
+        sub: %lark {
+            start: "a" "b"
+            %ignore /\t/
+        }
+        %ignore / /
+    "#;
+    lark_str_test_many_quiet(
+        grammar,
+        &["x   ab.", "x   a\t\tb   .", "x   c."],
+        &["x   a b.", "x\tab."],
+    );
+
+    let once = format!("%llguidance {{ \"ignore_once\": true }}\n{grammar}");
+    lark_str_test_many_quiet(&once, &["x ab.", "x c .", "xab ."], &["x  ab.", "x  c."]);
+}
+
+#[test]
+fn test_skip_of_middle_grammar_before_inner_one() {
+    let grammar = r#"
+        start: "<" mid ">"
+        mid: %lark {
+            start: "m" (inner | "n") "m"
+            inner: %lark {
+                start: "[" "i" "]"
+                %ignore /\t/
+            }
+            %ignore / /
+        }
+        %ignore /\n/
+    "#;
+    lark_str_test_many_quiet(
+        grammar,
+        &["<m [\ti\t] m\n>", "<m  n m>", "<m  [i]m>"],
+        &["<m [ i]m>", "<m\n[i]m>", "<m\t[i]m>"],
+    );
+}
+
+#[test]
+fn test_skip_does_not_lead_back_to_finished_nested_grammar() {
+    // the second `b` has its own limit, not the used up one of the first `b`
+    let grammar = r#"
+        start: "<" (a | b)+ ">"
+        a: %lark {
+            start: "a" "1"
+            %ignore /_/
+        }
+        b[max_tokens=5]: %lark {
+            start: "b" "2" "3" "4"
+            %ignore / /
+        }
+    "#;
+    lark_str_test_many_quiet(grammar, &["<b234a1_b234>"], &["<b234a1_b>"]);
+}
+
+#[test]
+fn test_max_tokens_reached_by_skip() {
+    // the second digit uses up the limit of `mid`: it is cut there, and only `end` can follow
+    let grammar = r#"
+        start: "<" mid end ">"
+        mid[max_tokens=3]: %lark {
+            start: "m" (inner | "m")
+            inner: %lark {
+                start: "[" "i" "]"
+                %ignore /_/
+            }
+            %ignore /[0-9]/
+        }
+        end: %lark {
+            start: "e"
+            %ignore /_/
+        }
+    "#;
+    lark_str_test_many_quiet(grammar, &["<m12e>"], &["<m1e>", "<m12m", "<m12["]);
+}
+
+#[test]
 fn test_ll_format() {
     check_lark_json(
         r#"start: "JSON" @sub
