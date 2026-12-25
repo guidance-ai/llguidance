@@ -138,6 +138,46 @@ fn allof_multipleof(#[case] value: i32, #[case] expected_pass: bool) {
     json_schema_check(&schema, &json!(value), expected_pass);
 }
 
+// The product of the two coefficients (86400 * 3600000) does not fit in u32,
+// although their least common multiple (10800000) does.
+#[rstest]
+#[case(10800000, true)]
+#[case(21600000, true)]
+#[case(0, true)]
+#[case(62581, false)]
+#[case(86400, false)]
+#[case(3600000, false)]
+fn allof_multipleof_large_coefficients(#[case] value: i64, #[case] expected_pass: bool) {
+    let schema = json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "integer",
+        "allOf": [{"multipleOf": 86400}, {"multipleOf": 3600000}],
+    });
+    json_schema_check(&schema, &json!(value), expected_pass);
+}
+
+// Scaling 7 to the exponent of 1e-10 does not fit in u32.
+#[rstest]
+#[case(14, true)]
+#[case(0, true)]
+#[case(3, false)]
+fn allof_multipleof_different_exponents(#[case] value: i64, #[case] expected_pass: bool) {
+    let schema = json!({
+        "type": "integer",
+        "allOf": [{"multipleOf": 0.0000000001}, {"multipleOf": 7}],
+    });
+    json_schema_check(&schema, &json!(value), expected_pass);
+}
+
+#[test]
+fn allof_multipleof_lcm_too_large() {
+    let schema = json!({
+        "type": "integer",
+        "allOf": [{"multipleOf": 4000000000u64}, {"multipleOf": 3}],
+    });
+    json_err_test(&schema, "Combined 'multipleOf'");
+}
+
 #[rstest]
 #[case("a", true)]
 #[case("b", true)]
