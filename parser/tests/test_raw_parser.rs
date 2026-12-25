@@ -287,6 +287,41 @@ fn test_lexer_inv_crash() {
 }
 
 #[test]
+fn test_rollback_across_skip_before_nested_grammar() {
+    let lark = r#"
+        start: "x" (sub | "c") "."
+        sub: %lark {
+            start: "a" "b"
+            %ignore /\t/
+        }
+        %ignore / /
+    "#;
+    let tokenize = |s: &str| get_tok_env().tokenize(s);
+    let mut matcher = Matcher::new(Ok(make_parser(lark)));
+
+    matcher.consume_tokens(&tokenize("x")).unwrap();
+    let mask = matcher.compute_mask().unwrap();
+    matcher.consume_tokens(&tokenize(" ")).unwrap();
+    // the skip doesn't change what can follow
+    assert_eq!(matcher.compute_mask().unwrap(), mask);
+
+    let mut copy = matcher.deep_clone();
+    for branch in ["a", "c."] {
+        let tokens = tokenize(branch);
+        matcher.consume_tokens(&tokens).unwrap();
+        matcher.rollback(tokens.len()).unwrap();
+        assert_eq!(matcher.compute_mask().unwrap(), mask);
+    }
+    matcher.rollback(1).unwrap();
+    assert_eq!(matcher.compute_mask().unwrap(), mask);
+
+    matcher.consume_tokens(&tokenize("  ab .")).unwrap();
+    assert!(matcher.is_accepting().unwrap());
+    copy.consume_tokens(&tokenize("ab.")).unwrap();
+    assert!(copy.is_accepting().unwrap());
+}
+
+#[test]
 fn test_stop_when_try_consume_fails() {
     let lark = r#"
         start: "blah"* "stop"

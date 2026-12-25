@@ -1850,6 +1850,10 @@ impl ParserState {
         let (mut grammar_id, max_token_ptr) = self.maybe_pop_grammar_stack(lexeme.idx);
         let hit_max_tokens = max_token_ptr.is_some();
 
+        // The copied items can belong to grammars nested in the one that owns this skip lexeme,
+        // so the new row keeps the grammar stack as well (process_max_tokens() below pops it).
+        self.scratch.push_grm_top = self.curr_row().grammar_stack_ptr;
+
         // no process_agenda() in the normal case
 
         if let Some(ptr) = max_token_ptr {
