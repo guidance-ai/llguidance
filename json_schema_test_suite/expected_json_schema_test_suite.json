@@ -1205,12 +1205,12 @@
     "optional/format/date": {
       "validation of date strings": {
         "2020 is a leap year": "pass",
-        "2021 is not a leap year": "false_positive",
+        "2021 is not a leap year": "pass",
         "ISO8601 / non-RFC3339: YYYYMMDD without dashes (2023-03-28)": "pass",
         "ISO8601 / non-RFC3339: week number implicit day of week (2023-01-02)": "pass",
         "ISO8601 / non-RFC3339: week number rollover to next year (2023-01-01)": "pass",
         "ISO8601 / non-RFC3339: week number with day of week (2023-03-28)": "pass",
-        "a invalid date string with 29 days in February (normal)": "false_positive",
+        "a invalid date string with 29 days in February (normal)": "pass",
         "a invalid date string with 30 days in February (leap)": "pass",
         "a invalid date string with 31 days in April": "pass",
         "a invalid date string with 31 days in June": "pass",
