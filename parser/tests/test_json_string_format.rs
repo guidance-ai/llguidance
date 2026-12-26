@@ -34,6 +34,8 @@ use llg_test_utils::json_schema_check;
 #[case("2020-01-31T23:59:59Z")] // Boundary: 31-day month max day
 #[case("2020-04-30T12:00:00Z")] // Boundary: 30-day month max day
 #[case("2020-02-29T00:00:00Z")] // Boundary: February max day (leap year)
+#[case("2000-02-29T00:00:00Z")] // RFC 3339 Appendix C: century year divisible by 400
+#[case("2024-02-29T23:59:59Z")] // Boundary: regular leap year
 #[case("2020-01-01T00:00:00Z")] // Boundary: midnight
 #[case("2020-06-15T10:00:00+23:59")] // Boundary: max positive offset
 pub fn valid_date_time(#[case] s: &str) {
@@ -114,6 +116,9 @@ pub fn bad_time(#[case] s: &str) {
 #[case("2020-02-29")] // Test Suite: "a valid date string with 29 days in February (leap)"
 #[case("2021-02-28")] // Test Suite: "a valid date string with 28 days in February (normal)"
 #[case("2000-02-29")] // RFC 3339 Appendix C: century year divisible by 400
+#[case("2400-02-29")] // RFC 3339 Appendix C: century year divisible by 400
+#[case("0000-02-29")] // RFC 3339 Appendix C: year 0000 is divisible by 400
+#[case("2024-02-29")] // Boundary: regular leap year
 #[case("2020-03-31")] // Test Suite: "a valid date string with 31 days in March"
 #[case("2020-04-30")] // Test Suite: "a valid date string with 30 days in April"
 #[case("2020-05-31")] // Test Suite: "a valid date string with 31 days in May"
