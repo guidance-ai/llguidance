@@ -51,11 +51,18 @@ pub fn lookup_format(name: &str) -> Option<&str> {
         }
         // https://www.rfc-editor.org/rfc/inline-errata/rfc5321.html 4.1.2 -> Mailbox
         "email" => concat!(
-            r"(?P<local_part>(?P<dot_string>[a-zA-Z0-9!#$%&'*+\-/=?\^_`{|}~]+(\.[a-zA-Z0-9!#$%&'*+\-/=?\^_`{|}~]+)*))",
+            r"(?P<local_part>(?P<dot_string>[a-zA-Z0-9!#$%&'*+\-/=?\^_`{|}~]+(\.[a-zA-Z0-9!#$%&'*+\-/=?\^_`{|}~]+)*)|",
+            // Quoted-string = DQUOTE *( qtextSMTP / quoted-pairSMTP ) DQUOTE
+            "(?P<quoted_string>\"(?:[ !#-\\[\\]-~]|\\\\[ -~])*\"))",
             r"@(",
             r"(?P<domain>(?P<sub_domain>[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)(\.(?P<sub_domain2>[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?))*)",
             r"|",
             r"\[(?P<ipv4>((([0-9])|(([1-9])[0-9]|(25[0-5]|(2[0-4]|(1)[0-9])[0-9])))\.){3}(([0-9])|(([1-9])[0-9]|(25[0-5]|(2[0-4]|(1)[0-9])[0-9]))))\]",
+            r"|",
+            // IPv6-address-literal = "IPv6:" IPv6-addr
+            r"\[[iI][pP][vV]6:(?:",
+            ipv6_address!(),
+            r")\]",
             r")"
         ),
         "hostname" => {

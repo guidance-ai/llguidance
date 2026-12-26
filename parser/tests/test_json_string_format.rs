@@ -194,6 +194,12 @@ pub fn bad_duration(#[case] s: &str) {
 #[case("joe.bloggs@[127.0.0.1]")] // Test Suite: "an IPv4-address-literal after the @ is valid" (RFC 5321 §4.1.3)
 #[case("user+tag@example.com")] // RFC 5321 §4.1.2: '+' is valid in dot-string
 #[case("a@b.com")] // Boundary: minimal valid email
+#[case("\"joe bloggs\"@example.com")] // Test Suite: "a quoted string with a space in the local part is valid"
+#[case("\"joe..bloggs\"@example.com")] // Test Suite: "a quoted string with a double dot in the local part is valid"
+#[case("\"joe@bloggs\"@example.com")] // Test Suite: "a quoted string with a @ in the local part is valid"
+#[case("\"joe\\\"bloggs\\\\\"@example.com")] // RFC 5321 §4.1.2: escaped quote and backslash
+#[case("joe.bloggs@[IPv6:::1]")] // Test Suite: "an IPv6-address-literal after the @ is valid"
+#[case("joe.bloggs@[IPv6:2001:db8::192.0.2.1]")] // RFC 5321 §4.1.3: IPv6 with an embedded IPv4
 pub fn valid_email(#[case] s: &str) {
     let schema = json!({"type":"string", "format":"email"});
     json_schema_check(&schema, &json!(s), true);
@@ -207,8 +213,13 @@ pub fn valid_email(#[case] s: &str) {
 #[case("te..st@example.com")] // Test Suite: "two subsequent dots inside local part are not valid"
 #[case("joe.bloggs@invalid=domain.com")] // Test Suite: "an invalid domain"
 #[case("joe.bloggs@[127.0.0.300]")] // Test Suite: "an invalid IPv4-address-literal"
-                                    // Note: Quoted-string tests (e.g., "joe bloggs"@example.com) are NOT ported —
-                                    // our regex only supports RFC 5321 §4.1.2 dot-string format, not quoted-string.
+#[case("joe bloggs@example.com")] // RFC 5321 §4.1.2: a space needs a quoted string
+#[case("\"joe\"bloggs\"@example.com")] // RFC 5321 §4.1.2: unescaped quote in a quoted string
+#[case("\"joe\\\"@example.com")] // RFC 5321 §4.1.2: the closing quote is escaped
+#[case("\"joe\".bloggs@example.com")] // RFC 5321 §4.1.2: a quoted string is the whole local part
+#[case("\"jo\u{e9}\"@example.com")] // RFC 5321 §4.1.2: a quoted string is ASCII only
+#[case("joe.bloggs@[::1]")] // RFC 5321 §4.1.3: missing "IPv6:" tag
+#[case("joe.bloggs@[IPv6:1::2::3]")] // RFC 5321 §4.1.3: invalid IPv6 address
 pub fn bad_email(#[case] s: &str) {
     let schema = json!({"type":"string", "format":"email"});
     json_schema_check(&schema, &json!(s), false);
