@@ -127,6 +127,32 @@ fn object_false_property_failures(#[case] obj: &Value) {
 }
 
 #[rstest]
+#[case::without_property(&json!({"new": 1}), true)]
+#[case::with_property(&json!({"old": 1, "new": 1}), false)]
+fn object_false_definition(#[case] obj: &Value, #[case] expect_valid: bool) {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "old": {"$ref": "#/$defs/alias"},
+            "new": {"type": "integer"},
+        },
+        "$defs": {"alias": {"$ref": "#/$defs/disabled"}, "disabled": false},
+    });
+    json_schema_check(&schema, obj, expect_valid);
+}
+
+#[test]
+fn object_required_false_definition_remains_unsatisfiable() {
+    let schema = json!({
+        "type": "object",
+        "properties": {"old": {"$ref": "#/$defs/disabled"}},
+        "required": ["old"],
+        "$defs": {"disabled": false},
+    });
+    json_err_test(&schema, "Unsatisfiable schema");
+}
+
+#[rstest]
 #[case(&json!({
             "type": "object",
             "properties": {"a": {"type": "integer"}, "b": false},

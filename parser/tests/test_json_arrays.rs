@@ -43,6 +43,18 @@ fn array_boolean_failures(#[case] sample_array: &Value) {
     json_schema_check(&BOOLEAN_ARRAY, sample_array, false);
 }
 
+#[rstest]
+#[case::empty(&json!([]), true)]
+#[case::non_empty(&json!([1]), false)]
+fn array_false_definition(#[case] sample_array: &Value, #[case] expect_valid: bool) {
+    let schema = json!({
+        "type": "array",
+        "items": {"$ref": "#/$defs/disabled"},
+        "$defs": {"disabled": false},
+    });
+    json_schema_check(&schema, sample_array, expect_valid);
+}
+
 lazy_static! {
     static ref LENGTH_CONSTRAINED_ARRAY: Value =
         json!({"type":"array", "items": {"type":"integer"}, "minItems": 2, "maxItems": 4});

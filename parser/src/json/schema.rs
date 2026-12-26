@@ -523,7 +523,12 @@ impl Schema {
                 let uri: String = ctx.normalize_ref(&reference)?;
                 if matches!(result, Schema::Any) {
                     define_ref(ctx, &uri)?;
-                    result = Schema::Ref(uri);
+                    // Let the surrounding schema handle an impossible target the
+                    // same way it handles an impossible schema written inline.
+                    result = match ctx.unsatisfiable_ref_reason(&uri) {
+                        Some(reason) => Schema::Unsatisfiable(reason),
+                        None => Schema::Ref(uri),
+                    };
                 } else {
                     result = intersect_ref(ctx, &uri, result, false, 0)?;
                 }
