@@ -173,6 +173,10 @@ impl TokenParser {
         self.stop_reason != StopReason::NotStopped
     }
 
+    pub(crate) fn has_token_budget(&self) -> bool {
+        self.max_tokens_total > 0
+    }
+
     pub fn is_fresh(&self) -> bool {
         self.is_fresh
     }
@@ -414,8 +418,10 @@ impl TokenParser {
             self.llm_tokens.len()
         );
 
-        if self.stop_reason.is_ok() {
-            // if we're stopped in "normal" way (e.g. end of grammar reached),
+        if self.stop_reason.is_ok()
+            || (self.stop_reason == StopReason::MaxTokensTotal && self.error_message.is_none())
+        {
+            // if we're stopped in "normal" way (e.g. end of grammar or max_tokens_total reached),
             // pretend we're not stopped
             self.stop_reason = StopReason::NotStopped;
         }
@@ -455,7 +461,8 @@ impl TokenParser {
 
     /// Returns how many of the passed tokens can be accepted by the parser.
     /// It does not tokenize forced bytes, so will accept non-canonical tokenizations.
-    /// If called with more than one token, it may ignore max_tokens constraints.
+    /// If called with more than one token, it may ignore per-rule max_tokens constraints,
+    /// though the top-level max_tokens budget is still enforced.
     pub fn validate_tokens_raw(&mut self, tokens: &[TokenId]) -> Result<usize> {
         if self.stopped() {
             return Ok(0);
@@ -476,7 +483,12 @@ impl TokenParser {
             }
         }
 
-        let n_valid = self.parser.validate_tokens(tokens);
+        if self.max_tokens_total == 0 {
+            return Ok(0);
+        }
+
+        let capped_len = std::cmp::min(tokens.len(), self.max_tokens_total);
+        let n_valid = self.parser.validate_tokens(&tokens[..capped_len]);
         self.check_cancellation()?;
         Ok(n_valid)
     }
@@ -503,6 +515,9 @@ impl TokenParser {
 
     fn compute_mask_inner(&mut self) -> Result<SimpleVob> {
         self.check_initialized("compute_mask")?;
+        if self.max_tokens_total == 0 {
+            return Err(self.stop("max_tokens_total reached", StopReason::MaxTokensTotal));
+        }
 
         infoln!(self, "compute_mask");
 
@@ -693,6 +708,9 @@ impl TokenParser {
     }
 
     pub fn force_bytes(&mut self) -> Vec<u8> {
+        if self.stopped() || self.max_tokens_total == 0 {
+            return Vec::new();
+        }
         self.parser.force_bytes();
         let mut trg = Vec::new();
         self.compute_ff_bytes_inner(&mut trg);
@@ -895,6 +913,9 @@ impl TokenParser {
     /// This generally should be called after consume_token().
     pub fn check_stop(&mut self) -> Result<bool> {
         self.check_cancellation()?;
+        if self.stopped() {
+            return Ok(true);
+        }
         let empty_token_prefix = !self.has_ff_bytes();
         let pending_eos = self
             .llm_tokens
@@ -927,6 +948,10 @@ impl TokenParser {
             };
             self.stop("", reason);
             Ok(true)
+        } else if self.max_tokens_total == 0 {
+            infoln!(self, "max_tokens_total reached, stopping");
+            self.stop("", StopReason::MaxTokensTotal);
+            Ok(true)
         } else {
             Ok(false)
         }
@@ -935,7 +960,11 @@ impl TokenParser {
     /// Check if there are any tokens to fast-forward, forced by the current
     /// parser state.
     pub fn compute_ff_tokens(&mut self) -> Vec<TokenId> {
-        let r = self.ff_tokens();
+        if self.stopped() || self.max_tokens_total == 0 {
+            return Vec::new();
+        }
+        let mut r = self.ff_tokens();
+        r.0.truncate(self.max_tokens_total);
         if self.can_force_bytes() {
             self.ff_tokens_cache = Some(r.clone());
         }

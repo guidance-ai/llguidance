@@ -1,9 +1,9 @@
 use lazy_static::lazy_static;
 use llguidance::{
-    api::TopLevelGrammar,
+    api::{StopReason, TopLevelGrammar},
     earley::SlicedBiasComputer,
     toktrie::{ApproximateTokEnv, InferenceCapabilities, TokEnv, TokenizerEnv},
-    Matcher, ParserFactory, TokenParser,
+    Constraint, Matcher, ParserFactory, TokenParser,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -436,4 +436,254 @@ fn test_multi_eos_validate_tokens() {
         1,
         "extra EOS must also be accepted by validate_tokens"
     );
+}
+
+fn make_byte_parser_factory() -> ParserFactory {
+    let tok_env: TokEnv = Arc::new(ApproximateTokEnv::single_byte());
+    let mut factory = ParserFactory::new(
+        &tok_env,
+        InferenceCapabilities::default(),
+        &SlicedBiasComputer::general_slices(),
+    )
+    .unwrap();
+    factory.quiet();
+    factory
+}
+
+fn make_byte_matcher_with_max_tokens(mut grammar: TopLevelGrammar, max_tokens: usize) -> Matcher {
+    grammar.max_tokens = Some(max_tokens);
+    let factory = make_byte_parser_factory();
+    Matcher::new(factory.create_parser(grammar))
+}
+
+fn make_issue_517_json_grammar() -> TopLevelGrammar {
+    TopLevelGrammar::from_json_schema(json!({
+        "type": "object",
+        "properties": { "a": { "type": "integer" } },
+        "required": ["a"],
+        "additionalProperties": false
+    }))
+}
+
+#[test]
+fn test_top_level_max_tokens_stops_and_rejects_validation_at_cap() {
+    let prefix = [b'{' as u32, b'"' as u32, b'a' as u32];
+    let next_quote = b'"' as u32;
+    let eos = ApproximateTokEnv::single_byte().eos_token();
+
+    let mut capped = make_byte_matcher_with_max_tokens(make_issue_517_json_grammar(), 3);
+    for &tok in &prefix {
+        capped.consume_token(tok).unwrap();
+    }
+
+    assert!(
+        capped.is_stopped(),
+        "matcher must stop once top-level max_tokens is exhausted"
+    );
+    assert_eq!(
+        capped.stop_reason(),
+        StopReason::MaxTokensTotal,
+        "stop reason must report MaxTokensTotal"
+    );
+    assert!(
+        !capped.is_error(),
+        "exhausting top-level max_tokens must not enter error state"
+    );
+    assert!(
+        !capped.is_accepting().unwrap(),
+        "incomplete JSON object must not report accepting"
+    );
+    let mask = capped.compute_mask_or_eos().unwrap();
+    assert!(
+        !mask.is_allowed(next_quote),
+        "mask must not allow grammar continuation token past cap"
+    );
+    assert!(
+        mask.is_allowed(eos),
+        "stopped mask must allow EOS token at cap"
+    );
+    assert!(
+        capped.compute_ff_tokens().is_empty(),
+        "fast-forward tokens must be empty at cap"
+    );
+    assert!(
+        capped.compute_ff_bytes().is_empty(),
+        "fast-forward bytes must be empty at cap"
+    );
+    assert_eq!(
+        capped.deep_clone().validate_tokens(&[next_quote]).unwrap(),
+        0,
+        "validate_tokens must return 0 when cap is exhausted"
+    );
+    assert_eq!(
+        capped
+            .deep_clone()
+            .try_consume_tokens(&[next_quote])
+            .unwrap(),
+        0,
+        "try_consume_tokens must consume 0 tokens when cap is exhausted"
+    );
+    assert!(
+        capped.consume_token(next_quote).is_err(),
+        "consume_token must reject a token past cap"
+    );
+
+    let mut uncapped = make_byte_matcher_with_max_tokens(make_issue_517_json_grammar(), 8);
+    for &tok in &prefix {
+        uncapped.consume_token(tok).unwrap();
+    }
+    assert!(!uncapped.is_stopped());
+    assert_eq!(
+        uncapped
+            .deep_clone()
+            .validate_tokens(&[next_quote])
+            .unwrap(),
+        1
+    );
+    uncapped.consume_token(next_quote).unwrap();
+    assert!(!uncapped.is_error());
+}
+
+#[test]
+fn test_top_level_max_tokens_caps_multi_token_validation_and_ff_tokens() {
+    let prefix = [b'{' as u32, b'"' as u32, b'a' as u32];
+    let continuation = [b'"' as u32, b':' as u32, b'1' as u32];
+
+    let mut matcher = make_byte_matcher_with_max_tokens(make_issue_517_json_grammar(), 4);
+    matcher.consume_tokens(&prefix).unwrap();
+
+    assert!(!matcher.is_stopped());
+    assert_eq!(
+        matcher.deep_clone().validate_tokens(&continuation).unwrap(),
+        1,
+        "validate_tokens must cap count at remaining top-level budget"
+    );
+    assert_eq!(
+        matcher.compute_ff_tokens(),
+        vec![b'"' as u32],
+        "compute_ff_tokens must not exceed remaining top-level budget"
+    );
+
+    let mut try_copy = matcher.deep_clone();
+    assert_eq!(
+        try_copy.try_consume_tokens(&continuation).unwrap(),
+        1,
+        "try_consume_tokens must stop cleanly at top-level budget"
+    );
+    assert!(try_copy.is_stopped());
+    assert_eq!(try_copy.stop_reason(), StopReason::MaxTokensTotal);
+    assert!(!try_copy.is_error());
+
+    let consumed_ff = matcher.consume_ff_tokens();
+    assert_eq!(
+        consumed_ff,
+        vec![b'"' as u32],
+        "consume_ff_tokens must consume only tokens within remaining budget"
+    );
+    assert!(matcher.is_stopped());
+    assert_eq!(matcher.stop_reason(), StopReason::MaxTokensTotal);
+    assert!(!matcher.is_error());
+}
+
+#[test]
+fn test_top_level_max_tokens_zero_stops_immediately() {
+    let eos = ApproximateTokEnv::single_byte().eos_token();
+
+    let mut non_empty =
+        make_byte_matcher_with_max_tokens(TopLevelGrammar::from_lark(r#"start: "abc""#.into()), 0);
+    assert!(non_empty.is_stopped());
+    assert_eq!(non_empty.stop_reason(), StopReason::MaxTokensTotal);
+    assert!(!non_empty.is_error());
+    assert_eq!(non_empty.validate_tokens(&[b'a' as u32]).unwrap(), 0);
+    assert!(non_empty.compute_ff_tokens().is_empty());
+    let mask = non_empty.compute_mask_or_eos().unwrap();
+    assert!(!mask.is_allowed(b'a' as u32));
+    assert!(mask.is_allowed(eos));
+
+    let mut empty =
+        make_byte_matcher_with_max_tokens(TopLevelGrammar::from_lark(r#"start: """#.into()), 0);
+    assert!(empty.is_stopped());
+    assert_eq!(empty.stop_reason(), StopReason::NoExtension);
+    assert!(empty.is_accepting().unwrap());
+}
+
+#[test]
+fn test_top_level_max_tokens_rollback_and_reset_restore_budget() {
+    let prefix = [b'{' as u32, b'"' as u32, b'a' as u32];
+    let four_tokens = [b'{' as u32, b'"' as u32, b'a' as u32, b'"' as u32];
+
+    let mut matcher = make_byte_matcher_with_max_tokens(make_issue_517_json_grammar(), 3);
+    matcher.consume_tokens(&prefix).unwrap();
+    assert!(matcher.is_stopped());
+    assert_eq!(matcher.stop_reason(), StopReason::MaxTokensTotal);
+
+    matcher.rollback(1).unwrap();
+    assert!(
+        !matcher.is_stopped(),
+        "rollback after MaxTokensTotal must resume matching"
+    );
+    assert_eq!(matcher.stop_reason(), StopReason::NotStopped);
+    assert_eq!(
+        matcher
+            .validate_tokens(&[b'a' as u32, b'"' as u32])
+            .unwrap(),
+        1
+    );
+    matcher.consume_token(b'a' as u32).unwrap();
+    assert!(matcher.is_stopped());
+    assert_eq!(matcher.stop_reason(), StopReason::MaxTokensTotal);
+
+    matcher.reset().unwrap();
+    assert!(!matcher.is_stopped());
+    assert_eq!(matcher.validate_tokens(&four_tokens).unwrap(), 3);
+}
+
+#[test]
+fn test_top_level_max_tokens_exact_grammar_completion_prefers_no_extension() {
+    let abc = [b'a' as u32, b'b' as u32, b'c' as u32];
+
+    let mut exact =
+        make_byte_matcher_with_max_tokens(TopLevelGrammar::from_lark(r#"start: "abc""#.into()), 3);
+    exact.consume_tokens(&abc).unwrap();
+    assert!(exact.is_stopped());
+    assert_eq!(
+        exact.stop_reason(),
+        StopReason::NoExtension,
+        "completed grammar on final token must report NoExtension"
+    );
+    assert!(exact.is_accepting().unwrap());
+    assert!(!exact.is_error());
+
+    let mut extensible = make_byte_matcher_with_max_tokens(
+        TopLevelGrammar::from_lark(r#"start: /[a-z]+/"#.into()),
+        3,
+    );
+    extensible.consume_tokens(&abc).unwrap();
+    assert!(extensible.is_stopped());
+    assert_eq!(
+        extensible.stop_reason(),
+        StopReason::MaxTokensTotal,
+        "accepting extensible grammar at cap must report MaxTokensTotal"
+    );
+    assert!(extensible.is_accepting().unwrap());
+    assert!(!extensible.is_error());
+}
+
+#[test]
+fn test_top_level_max_tokens_constraint_stops_cleanly() {
+    let factory = make_byte_parser_factory();
+    let mut grammar = TopLevelGrammar::from_lark(r#"start: /[a-z]+/"#.into());
+    grammar.max_tokens = Some(3);
+    let parser = factory.create_parser(grammar).unwrap();
+    let mut constraint = Constraint::new(parser);
+
+    for tok in [b'a' as u32, b'b' as u32, b'c' as u32] {
+        let step = constraint.compute_mask().unwrap();
+        assert!(!step.is_stop());
+        constraint.commit_token(Some(tok)).unwrap();
+    }
+
+    assert!(constraint.has_pending_stop());
+    assert_eq!(constraint.parser.stop_reason(), StopReason::MaxTokensTotal);
+    assert!(constraint.compute_mask().unwrap().is_stop());
 }
