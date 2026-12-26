@@ -3221,15 +3221,11 @@
   "Github_hard---o10347.json": {
     "json_error": "Unimplemented keys: [\"not\"]"
   },
-  "Github_hard---o10421.json": {
-    "json_error": "Unsatisfiable schema: incompatible types\n  while processing json-schema:///#/definitions/ContentTypeType"
-  },
+  "Github_hard---o10421.json": {},
   "Github_hard---o10495.json": {},
   "Github_hard---o10499.json": {},
   "Github_hard---o1051.json": {},
-  "Github_hard---o10515.json": {
-    "json_error": "Unsatisfiable schema: incompatible types\n  while processing json-schema:///#/definitions/ContentTypeType"
-  },
+  "Github_hard---o10515.json": {},
   "Github_hard---o1052.json": {},
   "Github_hard---o10532.json": {},
   "Github_hard---o1184.json": {
