@@ -1340,9 +1340,9 @@
     },
     "optional/format/email": {
       "validation of e-mail addresses": {
-        "a quoted string with a @ in the local part is valid": "false_negative",
-        "a quoted string with a double dot in the local part is valid": "false_negative",
-        "a quoted string with a space in the local part is valid": "false_negative",
+        "a quoted string with a @ in the local part is valid": "pass",
+        "a quoted string with a double dot in the local part is valid": "pass",
+        "a quoted string with a space in the local part is valid": "pass",
         "a valid e-mail address": "pass",
         "all string formats ignore arrays": "pass",
         "all string formats ignore booleans": "pass",
@@ -1351,7 +1351,7 @@
         "all string formats ignore nulls": "pass",
         "all string formats ignore objects": "pass",
         "an IPv4-address-literal after the @ is valid": "pass",
-        "an IPv6-address-literal after the @ is valid": "false_negative",
+        "an IPv6-address-literal after the @ is valid": "pass",
         "an invalid IPv4-address-literal": "pass",
         "an invalid domain": "pass",
         "an invalid e-mail address": "pass",
