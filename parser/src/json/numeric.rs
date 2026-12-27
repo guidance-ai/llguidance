@@ -600,36 +600,102 @@ pub fn rx_float_range(
 }
 
 pub(super) fn normalize_integer_bounds(num: &NumberSchema) -> (Option<i64>, Option<i64>) {
-    let minimum = match num.get_minimum() {
-        (Some(min_val), true) => {
-            if min_val.fract() != 0.0 {
-                Some(min_val.ceil())
-            } else {
-                Some(min_val + 1.0)
-            }
+    // A unit adjustment can disappear in f64 at 2^53. Apply it in a wider
+    // integer type before clamping out-of-range bounds to i64.
+    let clamp = |value: i128| value.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
+    let (minimum, open_min) = num.get_minimum();
+    let minimum = minimum.map(|value| {
+        if open_min {
+            clamp((value.floor() as i128).saturating_add(1))
+        } else {
+            value.ceil() as i64
         }
-        (Some(min_val), false) => Some(min_val.ceil()),
-        _ => None,
-    }
-    .map(|val| val as i64);
-    let maximum = match num.get_maximum() {
-        (Some(max_val), true) => {
-            if max_val.fract() != 0.0 {
-                Some(max_val.floor())
-            } else {
-                Some(max_val - 1.0)
-            }
+    });
+    let (maximum, open_max) = num.get_maximum();
+    let maximum = maximum.map(|value| {
+        if open_max {
+            clamp((value.ceil() as i128).saturating_sub(1))
+        } else {
+            value.floor() as i64
         }
-        (Some(max_val), false) => Some(max_val.floor()),
-        _ => None,
-    }
-    .map(|val| val as i64);
+    });
     (minimum, maximum)
+}
+
+/// Return the digits of floor(abs(value) * 10^scale) and whether any
+/// fractional part remains. Use the same decimal spelling as rx_float_range.
+fn scaled_digits(value: f64, scale: usize) -> (Vec<u8>, bool) {
+    let text = float_to_str(value.abs());
+    let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
+    let mut digits = Vec::with_capacity(whole.len() + scale);
+    digits.extend_from_slice(whole.as_bytes());
+    digits.extend(fraction.bytes().take(scale));
+    digits.resize(whole.len() + scale, b'0');
+    // Display omits trailing zeros, so discarded digits imply a nonzero tail.
+    (digits, fraction.len() > scale)
+}
+
+fn contains_integer_multiple(step: &Decimal, lo: i64, hi: i64) -> bool {
+    // Integers divisible by a fraction are multiples of its reduced numerator.
+    let mut divisor = step.coef;
+    for _ in 0..step.exp {
+        divisor /= gcd(divisor, 10);
+    }
+    // Widen before negating i64::MIN or advancing past i64::MAX.
+    let lo = i128::from(lo);
+    lo + (-lo).rem_euclid(i128::from(divisor)) <= i128::from(hi)
+}
+
+fn contains_decimal_multiple(
+    step: &Decimal,
+    min: f64,
+    max: f64,
+    exclusive_min: bool,
+    exclusive_max: bool,
+) -> bool {
+    if !min.is_finite() || !max.is_finite() || (min < 0.0 && max > 0.0) {
+        return true;
+    }
+    // Reflect a negative interval so we can work with unsigned decimal digits.
+    let (lo, hi, open_lo, open_hi) = if max <= 0.0 {
+        (-max, -min, exclusive_max, exclusive_min)
+    } else {
+        (min, max, exclusive_min, exclusive_max)
+    };
+
+    let divisor = u64::from(step.coef);
+    let scale = step.exp as usize;
+    let (left, left_fraction) = scaled_digits(lo, scale);
+    let (right, right_fraction) = scaled_digits(hi, scale);
+    let padding = std::iter::repeat_n(b'0', right.len() - left.len());
+    // Track only the left remainder and interval width, so even endpoints
+    // with many digits never have to fit in a machine integer.
+    let mut remainder = 0;
+    let mut width = 0;
+    for (a, b) in padding.chain(left).zip(right) {
+        remainder = (10 * remainder + u64::from(a - b'0')) % divisor;
+        width = 10 * width + u64::from(b) - u64::from(a);
+        // Once the prefixes differ by more than one step, so do the full values.
+        if width > divisor {
+            return true;
+        }
+    }
+    if remainder == 0 && !left_fraction && !open_lo {
+        return true;
+    }
+    let next = divisor - remainder;
+    next < width || (next == width && (right_fraction || !open_hi))
 }
 
 pub fn check_number_bounds(num: &NumberSchema) -> Result<(), String> {
     let (minimum, exclusive_minimum) = num.get_minimum();
     let (maximum, exclusive_maximum) = num.get_maximum();
+    let integer_bounds = if num.integer {
+        let (lo, hi) = normalize_integer_bounds(num);
+        lo.zip(hi)
+    } else {
+        None
+    };
     if let (Some(min), Some(max)) = (minimum, maximum) {
         let minimum_repr = if exclusive_minimum {
             "exclusiveMinimum"
@@ -651,18 +717,12 @@ pub fn check_number_bounds(num: &NumberSchema) -> Result<(), String> {
                 "{minimum_repr} ({min}) is equal to {maximum_repr} ({max})"
             ));
         }
-        if num.integer {
-            let (integer_minimum, integer_maximum) = normalize_integer_bounds(num);
-            if matches!(
-                (integer_minimum, integer_maximum),
-                (Some(integer_min), Some(integer_max)) if integer_min > integer_max
-            ) {
-                let left_bracket = if exclusive_minimum { '(' } else { '[' };
-                let right_bracket = if exclusive_maximum { ')' } else { ']' };
-                return Err(format!(
-                    "integer interval {left_bracket}{min}, {max}{right_bracket} contains no integer values"
-                ));
-            }
+        if integer_bounds.is_some_and(|(lo, hi)| lo > hi) {
+            let left_bracket = if exclusive_minimum { '(' } else { '[' };
+            let right_bracket = if exclusive_maximum { ')' } else { ']' };
+            return Err(format!(
+                "integer interval {left_bracket}{min}, {max}{right_bracket} contains no integer values"
+            ));
         }
     }
     if let Some(d) = num.multiple_of.as_ref() {
@@ -683,44 +743,21 @@ pub fn check_number_bounds(num: &NumberSchema) -> Result<(), String> {
             };
             return Ok(());
         }
-        // If interval is not unbounded in at least one direction, check if the range contains a multiple of multipleOf
         if let (Some(min), Some(max)) = (minimum, maximum) {
-            let step = d.to_f64();
-            // Adjust the range depending on whether it's exclusive or not
-            let min = {
-                let first_num_ge_min = (min / step).ceil() * step;
-                let adjusted_min = if exclusive_minimum && first_num_ge_min == min {
-                    first_num_ge_min + step
-                } else {
-                    first_num_ge_min
-                };
-                if num.integer {
-                    adjusted_min.ceil()
-                } else {
-                    adjusted_min
+            let has_multiple = match integer_bounds {
+                Some((lo, hi)) => contains_integer_multiple(d, lo, hi),
+                None => {
+                    contains_decimal_multiple(d, min, max, exclusive_minimum, exclusive_maximum)
                 }
             };
-            let max = {
-                let first_num_le_max = (max / step).floor() * step;
-                let adjusted_max = if exclusive_maximum && first_num_le_max == max {
-                    first_num_le_max - step
-                } else {
-                    first_num_le_max
-                };
-                if num.integer {
-                    adjusted_max.floor()
-                } else {
-                    adjusted_max
-                }
-            };
-            if min > max {
+            if !has_multiple {
                 return Err(format!(
                     "range {}{}, {}{} does not contain a multiple of {}",
                     if exclusive_minimum { "(" } else { "[" },
                     min,
                     max,
                     if exclusive_maximum { ")" } else { "]" },
-                    step
+                    d.to_f64()
                 ));
             }
         }
@@ -1134,6 +1171,58 @@ mod test_number_bounds {
                 integer: self.integer,
                 multiple_of: self.multiple_of.clone(),
             }
+        }
+    }
+
+    #[test]
+    fn decimal_multiple_bounds() {
+        // Use integer hundredths as an independent reference for all endpoint types.
+        for (step, integer) in [
+            (5, false),
+            (10, false),
+            (30, false),
+            (60, true),
+            (300, true),
+        ] {
+            for lo in (-120..=120).step_by(10) {
+                for width in [0, 5, 10, 15, 20, 100] {
+                    let hi = lo + width;
+                    for (open_lo, open_hi) in
+                        [(false, false), (true, false), (false, true), (true, true)]
+                    {
+                        let first = lo + i32::from(open_lo);
+                        let last = hi - i32::from(open_hi);
+                        let case = Case {
+                            minimum: Some(f64::from(lo) / 100.0),
+                            maximum: Some(f64::from(hi) / 100.0),
+                            exclusive_minimum: open_lo,
+                            exclusive_maximum: open_hi,
+                            integer,
+                            multiple_of: Some(Decimal::new(step as u32, 2)),
+                            ok: (first..=last).any(|n| n % step == 0 && (!integer || n % 100 == 0)),
+                        };
+                        let result = check_number_bounds(&case.to_number_schema());
+                        assert_eq!(result.is_ok(), case.ok, "{case:?}: {result:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn decimal_multiple_bounds_off_grid() {
+        for (value, step) in [
+            (0.3f64.next_down(), Decimal::new(1, 1)),
+            (0.3f64.next_up(), Decimal::new(1, 1)),
+            (1e17, Decimal::new(3, 0)),
+        ] {
+            let schema = NumberSchema {
+                minimum: Some(value),
+                maximum: Some(value),
+                multiple_of: Some(step),
+                ..Default::default()
+            };
+            assert!(check_number_bounds(&schema).is_err(), "{schema:?}");
         }
     }
 
