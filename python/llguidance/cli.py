@@ -1,11 +1,16 @@
 import argparse
+import io
 import json
+import sys
 import huggingface_hub
 from transformers import AutoTokenizer
 import llguidance
 
 
 def main() -> None:
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        # before Python 3.15, piped output on Windows uses a legacy encoding without "⟦"
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(
         description="Command line interface for LL Guidance."
     )
@@ -24,16 +29,16 @@ def main() -> None:
     tokenizer: str = args.tokenizer
 
     tok_name = huggingface_hub.hf_hub_download(tokenizer, "tokenizer.json")
-    with open(tok_name, "r") as f:
+    with open(tok_name, "r", encoding="utf-8") as f:
         text = f.read()
     tok = llguidance.LLTokenizer(text)
 
     grm = {}
     if args.lark:
-        with open(args.lark, "r") as f:
+        with open(args.lark, "r", encoding="utf-8") as f:
             grm["lark_grammar"] = f.read()
     if args.json_schema:
-        with open(args.json_schema, "r") as f:
+        with open(args.json_schema, "r", encoding="utf-8") as f:
             grm["json_schema"] = json.loads(f.read())
 
     if not grm:
@@ -42,7 +47,7 @@ def main() -> None:
     tokens = []
 
     if args.text:
-        with open(args.text, "r") as f:
+        with open(args.text, "r", encoding="utf-8") as f:
             text = f.read()
         hf_tok = AutoTokenizer.from_pretrained(tokenizer)
         tokens = hf_tok.encode(text, add_special_tokens=False)

@@ -542,11 +542,11 @@ def main() -> None:
 
     def process_file(fn: str) -> None:
         print(f"{fn}... ", end="", flush=True)
-        with open(fn) as f:
+        with open(fn, encoding="utf-8") as f:
             text = f.read()
         lark = gbnf_to_lark(text)
         fn_lark = os.path.splitext(fn)[0] + ".lark"
-        with open(fn_lark, "w") as f:
+        with open(fn_lark, "w", encoding="utf-8") as f:
             f.write(lark)
         print(f"OK")
 
