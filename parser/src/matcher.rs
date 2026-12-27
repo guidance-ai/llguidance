@@ -38,6 +38,15 @@ impl Matcher {
                     if parser.is_fresh() {
                         parser.start_without_prompt();
                     }
+                    if !parser.has_token_budget() {
+                        if let Err(e) = parser.check_stop() {
+                            if e.is::<Cancelled>() {
+                                let cancellation = parser.cancellation_handle();
+                                return Matcher(MatcherState::Cancelled, cancellation);
+                            }
+                            return Self::new(Err(e));
+                        }
+                    }
                     let cancellation = parser.cancellation_handle();
                     Matcher(MatcherState::Normal(MatcherInner { parser }), cancellation)
                 }
