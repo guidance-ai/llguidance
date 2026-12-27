@@ -531,6 +531,95 @@ fn number_limits_incompatible(
 }
 
 #[rstest]
+#[case::enumeration(json!({"enum": [0.1, 0.2, 0.3], "multipleOf": 0.1}), 0.3)]
+#[case::constant(json!({"const": 0.3, "multipleOf": 0.1}), 0.3)]
+#[case::upper(json!({"type": "number", "minimum": 0.25, "maximum": 0.3, "multipleOf": 0.1}), 0.3)]
+#[case::lower(json!({"type": "number", "minimum": -0.3, "maximum": -0.25, "multipleOf": 0.1}), -0.3)]
+fn decimal_multiple_bounds(#[case] schema: Value, #[case] value: f64) {
+    json_schema_check(&schema, &json!(value), true);
+}
+
+#[test]
+fn decimal_multiple_bounds_large_integers() {
+    // These bounds have a shortest f64 spelling different from the i64 used
+    // by the integer grammar. The same applies to integral const values.
+    for (value, step) in [
+        (100_000_000_000_000_016_i64, 16),
+        (-100_000_000_000_000_016, 16),
+        (1_i64 << 55, 8),
+        ((1_i64 << 54) + 8, 8),
+        (i64::MIN, 128),
+        (i64::MAX, 7),
+    ] {
+        let singleton = json!({
+            "type": "integer", "minimum": value, "maximum": value, "multipleOf": step
+        });
+        json_schema_check(&singleton, &json!(value), true);
+        json_schema_check(
+            &json!({"const": value, "multipleOf": step}),
+            &json!(value),
+            true,
+        );
+    }
+    json_schema_check(
+        &json!({"const": 100_000_000_000_000_016_i64, "multipleOf": 1.6}),
+        &json!(100_000_000_000_000_016_i64),
+        true,
+    );
+    json_err_test(
+        &json!({"const": i64::MAX, "multipleOf": 2}),
+        "does not contain a multiple of 2",
+    );
+}
+
+#[test]
+fn decimal_multiple_bounds_large_open_endpoints() {
+    let x = 1_i64 << 53;
+    for (sign, mut schema) in [
+        (
+            1,
+            json!({"type": "integer", "exclusiveMinimum": x, "maximum": x + 2}),
+        ),
+        (
+            -1,
+            json!({"type": "integer", "minimum": -x - 2, "exclusiveMaximum": -x}),
+        ),
+    ] {
+        schema["multipleOf"] = json!(4);
+        json_err_test(&schema, "does not contain a multiple of 4");
+        schema["multipleOf"] = json!(2);
+        json_schema_check(&schema, &json!(sign * x), false);
+        json_schema_check(&schema, &json!(sign * (x + 2)), true);
+    }
+    for (endpoint, bounds) in [
+        (
+            i64::MIN,
+            json!({"exclusiveMinimum": -1e20, "maximum": i64::MIN}),
+        ),
+        (
+            i64::MAX,
+            json!({"minimum": i64::MAX, "exclusiveMaximum": 1e20}),
+        ),
+    ] {
+        let mut schema = bounds;
+        schema["type"] = json!("integer");
+        schema["multipleOf"] = json!(1);
+        json_schema_check(&schema, &json!(endpoint), true);
+    }
+}
+
+#[test]
+fn decimal_multiple_bounds_empty_interval() {
+    let schema = json!({
+        "type": "number",
+        "exclusiveMinimum": 0.6,
+        "exclusiveMaximum": 0.7,
+        "multipleOf": 0.1
+    });
+    json_err_test(&schema, "does not contain a multiple of 0.1");
+}
+
+#[rstest]
 // Issue 222 #[case(-5.0, false)]
 // Issue 222 #[case(-3.0, true)]
 // Issue 222 #[case(0.0, true)]
