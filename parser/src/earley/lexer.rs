@@ -90,6 +90,11 @@ impl Lexer {
             debug!("lexer: {:?}\n  ==> dfa: {:?}", spec, dfa);
         }
 
+        // Checking that a transition target is non-empty can explore a very large
+        // number of regex derivatives, so the scan below has to be bounded.
+        let prev_fuel = dfa.get_fuel();
+        dfa.set_fuel(limits.initial_lexer_fuel);
+
         let s0 = dfa.initial_state(&spec.all_lexemes());
         let mut allowed_first_byte = SimpleVob::alloc(256);
         for i in 0..=255 {
@@ -97,11 +102,14 @@ impl Lexer {
                 allowed_first_byte.allow_token(i as u32);
             }
         }
-        if dfa.has_int_ranges() {
-            limits.initial_lexer_fuel = dfa.get_fuel();
-            if let Some(error) = dfa.get_error() {
-                bail!("integer-range lexer initialization failed: {error}");
-            }
+        if let Some(error) = dfa.get_error() {
+            bail!("lexer initialization failed: {error}; consider increasing limits.initial_lexer_fuel");
+        }
+        limits.initial_lexer_fuel = dfa.get_fuel();
+        if !dfa.has_int_ranges() {
+            // Only initialization is charged here; callers set their own limits
+            // for the work that follows.
+            dfa.set_fuel(prev_fuel);
         }
 
         let lex = Lexer {
