@@ -691,6 +691,113 @@ fn test_llama_literal_special_token_grammar_and_marker_compat() {
     assert_eq!(trie.decode(&emitted), literal.as_bytes());
 }
 
+#[test]
+fn test_process_prompt_boundary_token_uncovered_standalone_and_reset() {
+    // Case 1: Prompt `p`, grammar `a`, vocab `{p, pa, ?, EOS}` (no standalone `a`).
+    // Callback encodes `pa` exactly but substitutes `?` for standalone `a`.
+    let words: Vec<Vec<u8>> = vec![
+        b"p".to_vec(),         // 0
+        b"pa".to_vec(),        // 1
+        b"?".to_vec(),         // 2
+        b"\xff<eos>".to_vec(), // 3
+    ];
+    let tok_p = 0;
+    let tok_pa = 1;
+    let tok_q = 2;
+    let trie = TokTrie::from(&TokRxInfo::new(words.len() as u32, 3), &words);
+    let env: TokEnv = Arc::new(CustomCallbackEnv {
+        trie: trie.clone(),
+        cb: Box::new(move |_, s| match s {
+            b"pa" => vec![tok_pa],
+            b"a" => vec![tok_q],
+            b"p" => vec![tok_p],
+            _ => vec![],
+        }),
+    });
+    let factory = ParserFactory::new_simple(&env).unwrap();
+    let grm = TopLevelGrammar::from_regex("a");
+    let mut constraint = Constraint::new(factory.create_parser(grm).unwrap());
+
+    // `pa` spans the prompt/grammar boundary and standalone `a` cannot be
+    // encoded, so `pa` must be pulled out of `res_prompt` with `p` kept in
+    // `grm_prefix` and `a` left pending for healing.
+    let res_prompt = constraint.process_prompt(vec![tok_p]);
+    assert!(res_prompt.is_empty());
+    assert!(!constraint.parser.is_accepting());
+    assert_eq!(constraint.parser.final_bytes(), b"");
+
+    // `reset()` immediately after `process_prompt` must leave the parser unaccepted.
+    constraint.parser.reset().unwrap();
+    assert!(!constraint.parser.is_accepting());
+    assert_eq!(constraint.parser.final_bytes(), b"");
+
+    // Healing emits `pa` (`p` from `grm_prefix` + `a` from grammar).
+    let mask = constraint.compute_mask().unwrap();
+    assert!(!mask.is_stop());
+    let tok = mask.sample_mask.as_ref().unwrap().first_bit_set().unwrap() as TokenId;
+    assert_eq!(tok, tok_pa);
+    constraint.commit_token(Some(tok)).unwrap();
+    assert!(constraint.parser.is_accepting());
+    assert_eq!(constraint.parser.final_bytes(), b"a");
+
+    // `reset()` after healing `pa` must also clear the match cleanly.
+    constraint.parser.reset().unwrap();
+    assert!(!constraint.parser.is_accepting());
+    assert_eq!(constraint.parser.final_bytes(), b"");
+
+    // Case 2: Prompt `[x, p]`, grammar `ab`, vocab `{x, p, pa, b, ?, EOS}`.
+    // `res_prompt` initially has `[x, pa, b]`; both `pa` and following `b` must
+    // be pulled out while keeping `x` in `res_prompt` and `p` in `grm_prefix`.
+    let words2: Vec<Vec<u8>> = vec![
+        b"x".to_vec(),         // 0
+        b"p".to_vec(),         // 1
+        b"pa".to_vec(),        // 2
+        b"b".to_vec(),         // 3
+        b"?".to_vec(),         // 4
+        b"\xff<eos>".to_vec(), // 5
+    ];
+    let (tok_x, tok_p2, tok_pa2, tok_b, tok_q2) = (0, 1, 2, 3, 4);
+    let trie2 = TokTrie::from(&TokRxInfo::new(words2.len() as u32, 5), &words2);
+    let env2: TokEnv = Arc::new(CustomCallbackEnv {
+        trie: trie2.clone(),
+        cb: Box::new(move |_, s| match s {
+            b"xpab" => vec![tok_x, tok_pa2, tok_b],
+            b"pab" => vec![tok_pa2, tok_b],
+            b"ab" => vec![tok_q2, tok_b],
+            _ => vec![],
+        }),
+    });
+    let factory2 = ParserFactory::new_simple(&env2).unwrap();
+    let grm2 = TopLevelGrammar::from_regex("ab");
+    let mut constraint2 = Constraint::new(factory2.create_parser(grm2).unwrap());
+
+    let res_prompt2 = constraint2.process_prompt(vec![tok_x, tok_p2]);
+    assert_eq!(res_prompt2, vec![tok_x]);
+    assert!(!constraint2.parser.is_accepting());
+    assert_eq!(constraint2.parser.final_bytes(), b"");
+
+    let mut emitted = Vec::new();
+    while !constraint2.has_pending_stop() {
+        let mask = constraint2.compute_mask().unwrap();
+        if mask.is_stop() {
+            break;
+        }
+        let tok = mask.sample_mask.as_ref().unwrap().first_bit_set().unwrap() as TokenId;
+        let CommitResult { stop, .. } = constraint2.commit_token(Some(tok)).unwrap();
+        emitted.push(tok);
+        if stop {
+            break;
+        }
+    }
+    assert_eq!(emitted, vec![tok_pa2, tok_b]);
+    assert!(constraint2.parser.is_accepting());
+    assert_eq!(constraint2.parser.final_bytes(), b"ab");
+
+    constraint2.parser.reset().unwrap();
+    assert!(!constraint2.parser.is_accepting());
+    assert_eq!(constraint2.parser.final_bytes(), b"");
+}
+
 fn regex_escape_literal(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {

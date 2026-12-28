@@ -82,8 +82,15 @@ pub trait TokenizerEnv: Send {
             if normal_len != 0 {
                 let slice = &s[idx..idx + normal_len];
                 let (plain_tokens, covered) = tokenize_plain_slice(self, slice);
-                result.extend_from_slice(&plain_tokens);
                 idx += covered;
+                if result.is_empty() && (idx == s.len() || covered < normal_len) {
+                    return (plain_tokens, 0, idx);
+                }
+                if result.is_empty() {
+                    result = plain_tokens;
+                } else {
+                    result.extend_from_slice(&plain_tokens);
+                }
                 if covered < normal_len {
                     break;
                 }
@@ -202,9 +209,30 @@ fn tokenize_plain_slice<E: TokenizerEnv + ?Sized>(env: &E, slice: &[u8]) -> (Vec
     let trie = env.tok_trie();
     let cb_tokens = env.tokenize_bytes(slice);
 
-    let mut prefix: Vec<TokenId> = Vec::with_capacity(cb_tokens.len());
     let mut left_tok = 0;
     let mut left_pos = 0;
+
+    // Fast path: scan `cb_tokens` in place and return it directly when every
+    // token is ordinary and matches `slice` exactly.
+    while left_tok < cb_tokens.len() {
+        let tb = trie.token(cb_tokens[left_tok]);
+        if !tb.is_empty()
+            && tb[0] != TokTrie::SPECIAL_TOKEN_MARKER
+            && slice[left_pos..].starts_with(tb)
+        {
+            left_pos += tb.len();
+            left_tok += 1;
+        } else {
+            break;
+        }
+    }
+
+    if left_tok == cb_tokens.len() && left_pos == slice.len() {
+        return (cb_tokens, slice.len());
+    }
+
+    let mut prefix: Vec<TokenId> = Vec::with_capacity(cb_tokens.len());
+    prefix.extend_from_slice(&cb_tokens[..left_tok]);
 
     while left_tok < cb_tokens.len() {
         let t = cb_tokens[left_tok];

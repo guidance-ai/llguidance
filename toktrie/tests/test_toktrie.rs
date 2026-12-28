@@ -500,3 +500,43 @@ fn test_tokenize_bytes_marker_preserves_implicit_specials_while_exact_repairs() 
     assert!(!toks.contains(&eos));
     assert_eq!(trie.decode_raw(&toks), b"<eos>");
 }
+
+#[test]
+fn test_tokenize_bytes_marker_exact_fast_path_and_trailing_invalid() {
+    let words: Vec<Vec<u8>> = vec![
+        b"".to_vec(),          // 0: empty entry
+        b"ab".to_vec(),        // 1
+        b"cd".to_vec(),        // 2
+        b"\xff<eos>".to_vec(), // 3
+    ];
+    let trie = toktrie::TokTrie::from(&toktrie::TokRxInfo::new(words.len() as u32, 3), &words);
+
+    // Exact match fast path (single plain segment and multi-segment with marker).
+    let env_ok = CallbackEnv {
+        trie: trie.clone(),
+        cb: Box::new(|s| match s {
+            b"abcd" => vec![1, 2],
+            b"ab" => vec![1],
+            b"cd" => vec![2],
+            _ => vec![],
+        }),
+    };
+    assert_eq!(
+        toktrie::TokenizerEnv::tokenize_bytes_marker_exact(&env_ok, b"abcd"),
+        (vec![1, 2], 0, 4)
+    );
+    assert_eq!(
+        toktrie::TokenizerEnv::tokenize_bytes_marker_exact(&env_ok, b"ab\xff[3]cd"),
+        (vec![1, 3, 2], 2, 8)
+    );
+
+    // Trailing empty ID `0` after valid matching tokens must NOT take the fast path.
+    let env_trailing = CallbackEnv {
+        trie: trie.clone(),
+        cb: Box::new(|_| vec![1, 2, 0]),
+    };
+    assert_eq!(
+        toktrie::TokenizerEnv::tokenize_bytes_marker_exact(&env_trailing, b"abcd"),
+        (vec![1, 2], 0, 4)
+    );
+}

@@ -194,7 +194,8 @@ impl TokenParser {
     }
 
     pub fn final_bytes(&self) -> &[u8] {
-        &self.llm_bytes[self.grm_prefix.len()..]
+        let start = std::cmp::min(self.llm_bytes.len(), self.grm_prefix.len());
+        &self.llm_bytes[start..]
     }
 
     pub fn is_accepting(&mut self) -> bool {
@@ -276,7 +277,7 @@ impl TokenParser {
 
         let (tokens, num_fixed, covered) =
             self.token_env.tokenize_bytes_marker_exact(&prompt_bytes);
-        let (res_prompt, chop_bytes) =
+        let (mut res_prompt, mut chop_bytes) =
             self.tokenize_and_chop(tokens, num_fixed, prompt_bytes.len() - covered);
 
         let trie = self.token_env.tok_trie();
@@ -288,12 +289,39 @@ impl TokenParser {
         );
 
         // if we moved a bunch of grammar to the prompt, update llm_tokens to reflect that
+        let prompt_len = prompt_bytes.len() - grm_bytes.len();
+        let mut applied_llm = None;
         if chop_bytes <= grm_bytes.len() {
-            self.llm_bytes = grm_bytes[0..grm_bytes.len() - chop_bytes].to_vec();
-            self.llm_tokens = self
-                .token_env
-                .tokenize_bytes_marker_exact(&self.llm_bytes)
-                .0;
+            let llm_bytes = grm_bytes[0..grm_bytes.len() - chop_bytes].to_vec();
+            let (llm_tokens, _, llm_covered) =
+                self.token_env.tokenize_bytes_marker_exact(&llm_bytes);
+            if llm_covered == llm_bytes.len() {
+                applied_llm = Some((llm_bytes, llm_tokens));
+            } else {
+                // `llm_bytes` cannot be tokenized standalone (e.g. a token in
+                // `res_prompt` spanned the prompt/grammar boundary in an
+                // incomplete vocabulary). Pull the boundary-spanning token and
+                // any following tokens out of `res_prompt`, keeping its prompt
+                // bytes in `grm_prefix` and leaving the grammar bytes pending
+                // for healing.
+                let mut prefix_bytes = 0;
+                let mut keep_tokens = 0;
+                for &tok in &res_prompt {
+                    let tok_len = trie.decode_raw(&[tok]).len();
+                    if prefix_bytes == prompt_len || prefix_bytes + tok_len > prompt_len {
+                        break;
+                    }
+                    prefix_bytes += tok_len;
+                    keep_tokens += 1;
+                }
+                res_prompt.truncate(keep_tokens);
+                chop_bytes = prompt_bytes.len() - prefix_bytes;
+            }
+        }
+
+        if let Some((llm_bytes, llm_tokens)) = applied_llm {
+            self.llm_bytes = llm_bytes;
+            self.llm_tokens = llm_tokens;
             self.parser.apply_forced(self.llm_bytes.len());
             let decoded = self.tok_trie().decode_raw(&self.llm_tokens);
             if !self.llm_bytes.is_empty()
@@ -308,9 +336,7 @@ impl TokenParser {
             infoln!(self, "ini_tokens: {}", trie.tokens_dbg(&self.llm_tokens));
         } else {
             // pretend the final bit of prompt was the prefix of the grammar
-            self.grm_prefix = prompt_bytes
-                [prompt_bytes.len() - chop_bytes..prompt_bytes.len() - grm_bytes.len()]
-                .to_vec();
+            self.grm_prefix = prompt_bytes[prompt_bytes.len() - chop_bytes..prompt_len].to_vec();
             infoln!(
                 self,
                 "force_prefix: {:?}",
@@ -455,12 +481,14 @@ impl TokenParser {
             self.llm_bytes.len()
         );
 
-        self.parser.rollback(bytes_to_drop)?;
+        let new_byte_len = self.llm_bytes.len() - bytes_to_drop;
+        let parser_bytes_to_drop = self.llm_bytes.len().saturating_sub(self.grm_prefix.len())
+            - new_byte_len.saturating_sub(self.grm_prefix.len());
+        self.parser.rollback(parser_bytes_to_drop)?;
 
         self.max_tokens_total = self.max_tokens_total.saturating_add(n_tokens);
         self.llm_tokens.truncate(new_len);
-        self.llm_bytes
-            .truncate(self.llm_bytes.len() - bytes_to_drop);
+        self.llm_bytes.truncate(new_byte_len);
         self.clear_caches();
 
         Ok(())
