@@ -241,6 +241,10 @@ fn integer_multipleof(
 #[rstest]
 #[case::prime(1009, 2018, true)]
 #[case::prime_failure(1009, 2019, false)]
+#[case::larger_prime(20_011, 40_022, true)]
+#[case::larger_prime_failure(20_011, 40_023, false)]
+#[case::six_digit_prime(100_003, 200_006, true)]
+#[case::six_digit_prime_failure(100_003, 200_007, false)]
 #[case::power_of_ten(1_000_000, 3_000_000, true)]
 #[case::power_of_ten_failure(1_000_000, 3_000_001, false)]
 fn integer_multipleof_large(
@@ -253,7 +257,7 @@ fn integer_multipleof_large(
 }
 
 /// The matcher needs a state for nearly every remainder of these divisors. Building
-/// it has to stop at `initial_lexer_fuel` instead of using seconds and gigabytes.
+/// it has to stop at a fuel limit instead of using seconds and gigabytes.
 /// https://github.com/guidance-ai/llguidance/issues/519
 #[rstest]
 #[case::integer(&json!({"type":"integer", "multipleOf": 1_000_003}))]
@@ -266,7 +270,8 @@ fn multipleof_too_many_states(#[case] schema: &Value) {
     json_err_test(schema, "lexer initialization failed");
 }
 
-/// The limit applies without the optional precomputation, and can be raised.
+/// The limit applies without the optional precomputation, and scales with
+/// `initial_lexer_fuel`.
 #[test]
 fn multipleof_initial_lexer_fuel() {
     let mut factory = ParserFactory::new_simple(&ApproximateTokEnv::single_byte_env()).unwrap();
@@ -275,10 +280,11 @@ fn multipleof_initial_lexer_fuel() {
     let grammar =
         || TopLevelGrammar::from_json_schema(json!({"type":"integer", "multipleOf": 20_011}));
 
+    factory.limits_mut().initial_lexer_fuel = 100_000;
     let error = factory.create_parser(grammar()).err().unwrap().to_string();
     assert!(error.contains("limits.initial_lexer_fuel"), "{error}");
 
-    factory.limits_mut().initial_lexer_fuel = 10_000_000;
+    factory.limits_mut().initial_lexer_fuel = 1_000_000;
     factory.create_parser(grammar()).unwrap();
 }
 
