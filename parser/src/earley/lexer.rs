@@ -82,12 +82,29 @@ impl Recognizer for LexerPrecomputer<'_> {
     }
 }
 
+/// Computing the initial lexer states can use this many times
+/// `limits.initial_lexer_fuel`, so that moderately large `multipleOf` values
+/// (e.g. 100003) keep working with the default limits.
+const INITIAL_STATES_FUEL_MULTIPLIER: u64 = 10;
+
 impl Lexer {
     pub fn from(spec: &LexerSpec, limits: &mut ParserLimits, dbg: bool) -> Result<Self> {
         let mut dfa = spec.to_regex_vec(limits)?;
 
         if dbg {
             debug!("lexer: {:?}\n  ==> dfa: {:?}", spec, dfa);
+        }
+
+        // Checking that a transition target is non-empty can explore a very large
+        // number of regex derivatives, so the scan below has to be bounded.
+        // For %int_ranges grammars, to_regex_vec() has already set the fuel.
+        let prev_fuel = dfa.get_fuel();
+        if !dfa.has_int_ranges() {
+            dfa.set_fuel(
+                limits
+                    .initial_lexer_fuel
+                    .saturating_mul(INITIAL_STATES_FUEL_MULTIPLIER),
+            );
         }
 
         let s0 = dfa.initial_state(&spec.all_lexemes());
@@ -97,11 +114,15 @@ impl Lexer {
                 allowed_first_byte.allow_token(i as u32);
             }
         }
+        if let Some(error) = dfa.get_error() {
+            bail!("lexer initialization failed: {error}; consider increasing limits.initial_lexer_fuel");
+        }
         if dfa.has_int_ranges() {
             limits.initial_lexer_fuel = dfa.get_fuel();
-            if let Some(error) = dfa.get_error() {
-                bail!("integer-range lexer initialization failed: {error}");
-            }
+        } else {
+            // This step has its own budget; callers set their own limits for the
+            // work that follows.
+            dfa.set_fuel(prev_fuel);
         }
 
         let lex = Lexer {

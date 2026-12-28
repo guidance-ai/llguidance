@@ -1,3 +1,4 @@
+use llguidance::{api::TopLevelGrammar, toktrie::ApproximateTokEnv, ParserFactory};
 use rstest::*;
 use serde_json::{json, Value};
 
@@ -235,6 +236,56 @@ fn integer_multipleof(
     const MULTIPLE_OF: i64 = 3;
     let schema = &json!({"type":"integer", "multipleOf": MULTIPLE_OF});
     json_schema_check(schema, &json!(test_value), test_value % MULTIPLE_OF == 0);
+}
+
+#[rstest]
+#[case::prime(1009, 2018, true)]
+#[case::prime_failure(1009, 2019, false)]
+#[case::larger_prime(20_011, 40_022, true)]
+#[case::larger_prime_failure(20_011, 40_023, false)]
+#[case::six_digit_prime(100_003, 200_006, true)]
+#[case::six_digit_prime_failure(100_003, 200_007, false)]
+#[case::power_of_ten(1_000_000, 3_000_000, true)]
+#[case::power_of_ten_failure(1_000_000, 3_000_001, false)]
+fn integer_multipleof_large(
+    #[case] multiple_of: i64,
+    #[case] test_value: i64,
+    #[case] expected_pass: bool,
+) {
+    let schema = &json!({"type":"integer", "multipleOf": multiple_of});
+    json_schema_check(schema, &json!(test_value), expected_pass);
+}
+
+/// The matcher needs a state for nearly every remainder of these divisors. Building
+/// it has to stop at a fuel limit instead of using seconds and gigabytes.
+/// https://github.com/guidance-ai/llguidance/issues/519
+#[rstest]
+#[case::integer(&json!({"type":"integer", "multipleOf": 1_000_003}))]
+#[case::number(&json!({"type":"number", "multipleOf": 1_000_003}))]
+#[case::all_of_lcm(&json!({
+    "type": "integer",
+    "allOf": [{"multipleOf": 1009}, {"multipleOf": 1013}]
+}))]
+fn multipleof_too_many_states(#[case] schema: &Value) {
+    json_err_test(schema, "lexer initialization failed");
+}
+
+/// The limit applies without the optional precomputation, and scales with
+/// `initial_lexer_fuel`.
+#[test]
+fn multipleof_initial_lexer_fuel() {
+    let mut factory = ParserFactory::new_simple(&ApproximateTokEnv::single_byte_env()).unwrap();
+    factory.quiet();
+    factory.limits_mut().precompute_large_lexemes = false;
+    let grammar =
+        || TopLevelGrammar::from_json_schema(json!({"type":"integer", "multipleOf": 20_011}));
+
+    factory.limits_mut().initial_lexer_fuel = 100_000;
+    let error = factory.create_parser(grammar()).err().unwrap().to_string();
+    assert!(error.contains("limits.initial_lexer_fuel"), "{error}");
+
+    factory.limits_mut().initial_lexer_fuel = 1_000_000;
+    factory.create_parser(grammar()).unwrap();
 }
 
 /*

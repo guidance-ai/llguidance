@@ -317,6 +317,8 @@ pub struct ParserLimits {
     pub max_items_in_row: usize,
 
     /// How much "fuel" are we willing to spend to build initial lexer regex AST nodes.
+    /// Computing the initial lexer states can use up to 10 times this amount,
+    /// except in grammars with `%int_ranges`.
     /// Default: 1_000_000
     /// Speed: 50k/ms
     pub initial_lexer_fuel: u64,
