@@ -19,11 +19,11 @@ def allocate_token_bitmask(batch_size: int,
 
 def apply_token_bitmask_inplace_kernel(logits: NDArray[np.float32],
                                        mask: NDArray[np.int32]) -> None:
-    mask_expanded = np.repeat(mask, 32, axis=1)
-    bit_indices = np.tile(np.arange(32, dtype=np.int32), mask.shape[1])
-    bit_masks = (mask_expanded >> bit_indices) & 1  # Extract each bit
-    bit_masks = bit_masks[:, :logits.shape[1]]  # Trim to match vocab size
-    logits[bit_masks == 0] = -np.inf  # Apply mask
+    # Token 32*i is the low bit of word i, even on big-endian hosts.
+    # A byte view also needs a contiguous last axis for strided masks.
+    words = np.ascontiguousarray(mask, dtype="<i4")
+    allowed = np.unpackbits(words.view(np.uint8), axis=1, count=logits.shape[1], bitorder="little")
+    logits[allowed == 0] = -np.inf
 
 
 def apply_token_bitmask_inplace(logits: NDArray[np.float32],
