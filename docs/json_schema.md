@@ -24,7 +24,8 @@ Core features:
 - `const`
 - `enum`
 - `type` - both single type and array of types
-- sibling keys - when schema has keywords in addition to `anyOf`, `allOf`, `$ref`, the result is intersection
+- sibling keys - constraints alongside `anyOf`, `allOf` or `$ref` are intersected.
+  Drafts 4, 6 and 7 ignore siblings of `$ref`.
 
 Array features:
 

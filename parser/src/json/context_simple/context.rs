@@ -1,6 +1,6 @@
 use anyhow::Result;
 use serde_json::Value;
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+use std::{cell::RefCell, rc::Rc};
 
 use super::{
     super::{schema::SchemaBuilderOptions, shared_context::SharedContext, RetrieveWrapper},
@@ -9,13 +9,9 @@ use super::{
 
 const DEFAULT_DRAFT: Draft = Draft::Draft202012;
 
-fn draft_for(default: Draft, value: &Value) -> Result<Draft> {
-    default.detect(value)
-}
-
 pub struct PreContext {
     draft: Draft,
-    root_doc: Arc<Value>,
+    root_doc: Value,
     pub base_uri: String,
 }
 
@@ -24,17 +20,16 @@ pub struct Context<'a> {
     pub draft: Draft,
     pub shared: Rc<RefCell<SharedContext>>,
     pub options: SchemaBuilderOptions,
-    root_doc: Arc<Value>,
-    _marker: std::marker::PhantomData<&'a ()>,
+    pub(in crate::json) pre_context: &'a PreContext,
 }
 
 impl PreContext {
     pub fn new(contents: Value, _retriever: Option<RetrieveWrapper>) -> Result<Self> {
-        let draft = draft_for(DEFAULT_DRAFT, &contents)?;
+        let draft = Context::draft_for(DEFAULT_DRAFT, &contents)?;
         let base_uri = "#/".to_string();
 
         Ok(PreContext {
-            root_doc: Arc::new(contents),
+            root_doc: contents,
             draft,
             base_uri,
         })
@@ -42,59 +37,62 @@ impl PreContext {
 }
 
 impl<'a> Context<'a> {
+    pub(in crate::json) fn draft_for(default: Draft, value: &Value) -> Result<Draft> {
+        default.detect(value)
+    }
+
     pub fn new(pre_context: &'a PreContext) -> Result<Self> {
         let ctx = Context {
-            root_doc: Arc::clone(&pre_context.root_doc),
+            pre_context,
             draft: pre_context.draft,
             shared: Rc::new(RefCell::new(SharedContext::new())),
             options: SchemaBuilderOptions::default(),
-            _marker: std::marker::PhantomData,
         };
 
         Ok(ctx)
     }
 
-    pub fn in_subresource(&'a self, _resource: ResourceRef) -> Result<Context<'a>> {
-        Ok(self.clone())
+    pub fn in_subresource(&self, resource: ResourceRef) -> Result<Context<'a>> {
+        Ok(Context {
+            draft: resource.draft(),
+            ..self.clone()
+        })
     }
 
     pub fn as_resource_ref<'r>(&'a self, contents: &'r Value) -> Result<ResourceRef<'r>> {
-        Ok(draft_for(self.draft, contents)?.create_resource_ref(contents))
+        Ok(Context::draft_for(self.draft, contents)?.create_resource_ref(contents))
     }
 
     pub fn normalize_ref(&self, reference: &str) -> Result<String> {
         Ok(reference.to_string())
     }
 
-    pub fn lookup_resource(&'a self, reference: &str) -> Result<ResourceRef<'a>> {
-        if reference == "#" || reference == "#/" {
-            return self.as_resource_ref(self.root_doc.as_ref());
-        }
-
-        if !reference.starts_with("#/") {
+    pub(in crate::json) fn resolve_resource(
+        &self,
+        reference: &str,
+        known: Option<&crate::json::pointer::Targets>,
+    ) -> Result<(Self, &'a Value)> {
+        // Local pointers start at the document root, not in the referring draft.
+        let root = self
+            .pre_context
+            .draft
+            .create_resource_ref(&self.pre_context.root_doc);
+        let target = if reference == "#" || reference == "#/" {
+            root
+        } else if reference.starts_with("#/") {
+            self.pointer_resource(root, &reference[1..], None, known)?
+        } else {
             return Err(anyhow::anyhow!(
                 "Only absolute $ref's (#/...) are supported without 'referencing' feature; ref '{}'",
                 reference
             ));
-        }
-        let mut content = self.root_doc.as_ref();
-        for segment in reference[2..].split('/') {
-            if content.is_array() {
-                let index = segment.parse::<usize>()?;
-                content = content
-                    .get(index)
-                    .ok_or_else(|| anyhow::anyhow!("Reference segment '{}' not found.", segment))?;
-            } else if let Some(next) = content.get(segment) {
-                content = next;
-            } else {
-                return Err(anyhow::anyhow!(
-                    "Reference segment '{}' not found in '{}'.",
-                    segment,
-                    reference
-                ));
-            }
-        }
-
-        self.as_resource_ref(content)
+        };
+        Ok((
+            Self {
+                draft: target.draft(),
+                ..self.clone()
+            },
+            target.contents(),
+        ))
     }
 }

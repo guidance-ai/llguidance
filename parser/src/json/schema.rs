@@ -8,7 +8,7 @@ use std::mem;
 use super::context::{Context, Draft, PreContext, ResourceRef};
 use super::formats::lookup_format;
 use super::numeric::Decimal;
-use super::shared_context::BuiltSchema;
+use super::shared_context::{BuiltSchema, PatternPropertyCache};
 
 const TYPES: [&str; 6] = ["null", "boolean", "number", "string", "array", "object"];
 
@@ -92,6 +92,13 @@ pub enum Schema {
     AnyOf(Vec<Schema>),
     OneOf(Vec<Schema>),
     Ref(String),
+}
+
+pub(super) struct RefComparisons<'a> {
+    pub results: HashMap<(&'a str, *const Schema), bool>,
+    pub impossible: &'a HashMap<String, String>,
+    pub depth_left: usize,
+    pub max_size: usize,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -200,7 +207,7 @@ impl Schema {
     }
 
     /// Shallowly normalize the schema, removing any unnecessary nesting or empty options.
-    fn normalize(self, ctx: &Context) -> Schema {
+    fn normalize(self) -> Schema {
         match self {
             Schema::AnyOf(options) => {
                 let mut unsats = Vec::new();
@@ -252,16 +259,7 @@ impl Schema {
                     // Unwrap singleton
                     return valid.swap_remove(0);
                 }
-                if valid.iter().enumerate().all(|(i, x)| {
-                    valid
-                        .iter()
-                        .skip(i + 1) // "upper diagonal"
-                        .all(|y| x.is_verifiably_disjoint_from(y, ctx))
-                }) {
-                    Schema::AnyOf(valid)
-                } else {
-                    Schema::OneOf(valid)
-                }
+                Schema::OneOf(valid)
             }
             other_schema => other_schema,
         }
@@ -416,32 +414,57 @@ impl Schema {
             //TODO: get types for error message
             _ => Schema::unsat("incompatible types"),
         };
-        Ok(merged.normalize(ctx))
+        Ok(merged.normalize())
     }
 
-    fn is_verifiably_disjoint_from(&self, other: &Schema, ctx: &Context) -> bool {
+    pub(super) fn is_verifiably_disjoint_from<'a>(
+        &'a self,
+        other: &'a Schema,
+        patterns: &mut PatternPropertyCache,
+        defs: &'a HashMap<String, Schema>,
+        refs: &mut RefComparisons<'a>,
+    ) -> bool {
         match (self, other) {
             (Schema::Unsatisfiable(_), _) => true,
             (_, Schema::Unsatisfiable(_)) => true,
-            (Schema::Any, _) => false,
-            (_, Schema::Any) => false,
-            (Schema::Ref(_), _) => false, // TODO: could resolve
-            (_, Schema::Ref(_)) => false, // TODO: could resolve
+            (Schema::Ref(uri), other) | (other, Schema::Ref(uri)) => {
+                if refs.impossible.contains_key(uri) {
+                    return true;
+                }
+                // The same target can occur on both sides at different depths.
+                // The operands are immutably borrowed for this comparison, so
+                // the address identifies a node without comparing whole trees.
+                let pair = (uri.as_str(), std::ptr::from_ref(other));
+                if let Some(&result) = refs.results.get(&pair) {
+                    return result;
+                }
+                if refs.depth_left == 0 || refs.results.len() >= refs.max_size {
+                    return false;
+                }
+                let Some(target) = defs.get(uri) else {
+                    return false;
+                };
+                // A cycle cannot prove disjointness. Memoize the final result
+                // so shared subtrees need only be compared once.
+                refs.results.insert(pair, false);
+                refs.depth_left -= 1;
+                let disjoint = target.is_verifiably_disjoint_from(other, patterns, defs, refs);
+                refs.depth_left += 1;
+                if disjoint {
+                    refs.results.insert(pair, true);
+                }
+                disjoint
+            }
+            (Schema::Any, _) | (_, Schema::Any) => false,
             (Schema::Boolean(value1), Schema::Boolean(value2)) => {
                 value1.is_some() && value2.is_some() && value1 != value2
             }
-            (Schema::AnyOf(options), _) => options
+            (Schema::AnyOf(options) | Schema::OneOf(options), _) => options
                 .iter()
-                .all(|opt| opt.is_verifiably_disjoint_from(other, ctx)),
-            (_, Schema::AnyOf(options)) => options
+                .all(|opt| opt.is_verifiably_disjoint_from(other, patterns, defs, refs)),
+            (_, Schema::AnyOf(options) | Schema::OneOf(options)) => options
                 .iter()
-                .all(|opt| self.is_verifiably_disjoint_from(opt, ctx)),
-            (Schema::OneOf(options), _) => options
-                .iter()
-                .all(|opt| opt.is_verifiably_disjoint_from(other, ctx)),
-            (_, Schema::OneOf(options)) => options
-                .iter()
-                .all(|opt| self.is_verifiably_disjoint_from(opt, ctx)),
+                .all(|opt| self.is_verifiably_disjoint_from(opt, patterns, defs, refs)),
             // TODO: could actually compile the regexes and check for overlap
             (
                 Schema::String(StringSchema {
@@ -455,9 +478,9 @@ impl Schema {
             ) => lit1 != lit2,
             (Schema::Object(o1), Schema::Object(o2)) => {
                 o1.required.union(&o2.required).any(|key| {
-                    let prop1 = ctx.property_schema(o1, key).unwrap_or(&Schema::Any);
-                    let prop2 = ctx.property_schema(o2, key).unwrap_or(&Schema::Any);
-                    prop1.is_verifiably_disjoint_from(prop2, ctx)
+                    let prop1 = patterns.property_schema(o1, key).unwrap_or(&Schema::Any);
+                    let prop2 = patterns.property_schema(o2, key).unwrap_or(&Schema::Any);
+                    prop1.is_verifiably_disjoint_from(prop2, patterns, defs, refs)
                 })
             }
             _ => {
@@ -523,7 +546,7 @@ impl Schema {
                 let uri: String = ctx.normalize_ref(&reference)?;
                 if matches!(result, Schema::Any) {
                     define_ref(ctx, &uri)?;
-                    result = Schema::Ref(uri);
+                    result = ctx.ref_schema(uri);
                 } else {
                     result = intersect_ref(ctx, &uri, result, false, 0)?;
                 }
@@ -566,8 +589,8 @@ pub fn build_schema(contents: Value, options: &JsonCompileOptions) -> Result<Bui
 
     ctx.options.lenient = options.lenient;
 
-    let root_resource = ctx.lookup_resource(&pre_ctx.base_uri)?;
-    let schema = compile_resource(&ctx, root_resource)?;
+    let (ctx, root) = ctx.resolve_resource(&pre_ctx.base_uri, None)?;
+    let schema = compile_contents(&ctx, root)?;
     Ok(ctx.into_result(schema))
 }
 
@@ -577,7 +600,7 @@ fn compile_resource(ctx: &Context, resource: ResourceRef) -> Result<Schema> {
 }
 
 fn compile_contents(ctx: &Context, contents: &Value) -> Result<Schema> {
-    compile_contents_inner(ctx, contents).map(|schema| schema.normalize(ctx))
+    compile_contents_inner(ctx, contents).map(Schema::normalize)
 }
 
 fn compile_contents_inner(ctx: &Context, contents: &Value) -> Result<Schema> {
@@ -606,6 +629,14 @@ fn compile_contents_inner(ctx: &Context, contents: &Value) -> Result<Schema> {
 
 fn compile_contents_map(ctx: &Context, schemadict: IndexMap<&str, &Value>) -> Result<Schema> {
     ctx.increment()?;
+
+    // Before 2019-09, an object with $ref is a reference, not a schema.
+    // Ignore its siblings before checking for unsupported keywords.
+    if ctx.draft <= Draft::Draft7 {
+        if let Some(reference) = schemadict.get("$ref") {
+            return Schema::Any.apply(("$ref", reference), ctx);
+        }
+    }
 
     // We don't need to compile the schema if it's just meta and annotations
     if schemadict
@@ -734,8 +765,10 @@ fn compile_contents_simple(ctx: &Context, schemadict: HashMap<&str, &Value>) -> 
 fn define_ref(ctx: &Context, ref_uri: &str) -> Result<()> {
     if !ctx.been_seen(ref_uri) {
         ctx.mark_seen(ref_uri);
-        let resource = ctx.lookup_resource(ref_uri)?;
-        let resolved_schema = compile_resource(ctx, resource)?;
+        // Local fragments inside a referenced document are relative to the
+        // target's resource, not the referring document.
+        let (target, contents) = ctx.resolve_resource(ref_uri, None)?;
+        let resolved_schema = compile_contents(&target, contents)?;
         ctx.insert_ref(ref_uri, resolved_schema);
     }
     Ok(())

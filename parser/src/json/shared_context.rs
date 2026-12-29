@@ -10,6 +10,7 @@ use super::{
 pub struct SharedContext {
     defs: HashMap<String, Schema>,
     seen: HashSet<String>,
+    pub(super) explicit_targets: std::cell::OnceCell<Option<super::pointer::Targets>>,
     n_compiled: usize,
     pending_warnings: Vec<String>,
     pattern_cache: PatternPropertyCache,
@@ -98,6 +99,7 @@ impl SharedContext {
         SharedContext {
             defs: HashMap::default(),
             seen: HashSet::default(),
+            explicit_targets: std::cell::OnceCell::new(),
             n_compiled: 0,
             pending_warnings: Vec::new(),
             pattern_cache: PatternPropertyCache::default(),
@@ -115,6 +117,21 @@ impl Context<'_> {
 
     pub fn get_ref_cloned(&self, uri: &str) -> Option<Schema> {
         self.shared.borrow().defs.get(uri).cloned()
+    }
+
+    pub fn ref_schema(&self, mut uri: String) -> Schema {
+        // A recursive alias can predate the discovery that its target is
+        // impossible. Follow completed aliases, leaving cycles as references.
+        let shared = self.shared.borrow();
+        let mut seen = HashSet::default();
+        while let Some(schema) = shared.defs.get(&uri) {
+            match schema {
+                Schema::Unsatisfiable(_) => return schema.clone(),
+                Schema::Ref(next) if seen.insert(next) => uri.clone_from(next),
+                _ => break,
+            }
+        }
+        Schema::Ref(uri)
     }
 
     pub fn mark_seen(&self, uri: &str) {

@@ -47,6 +47,7 @@ impl NodeRef {
 
 const K: usize = 4;
 
+#[derive(Clone)]
 pub struct GrammarBuilder {
     pub(crate) grammar: Grammar,
     // this is only used for validation of NodeRef's
@@ -72,6 +73,7 @@ pub struct GrammarResult {
     pub start_node: SymIdx,
 }
 
+#[derive(Clone)]
 pub struct RegexBuilder {
     pub(crate) spec: LexerSpec,
 }
