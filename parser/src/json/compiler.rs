@@ -1,7 +1,7 @@
 use crate::api::{LLGuidanceOptions, SkipSpec};
 use crate::grammar_builder::GrammarResult;
 use crate::json::schema::{NumberSchema, StringSchema};
-use crate::{regex_to_lark, HashMap};
+use crate::{regex_to_lark, HashMap, HashSet};
 use anyhow::{anyhow, bail, Context, Result};
 use derivre::{ExprRef, JsonQuoteOptions, RegexAst};
 use indexmap::{IndexMap, IndexSet};
@@ -189,9 +189,21 @@ impl Compiler {
                         if let Some(err) = e.downcast_ref::<UnsatisfiableSchemaError>() {
                             self.unsatisfiable_definitions
                                 .insert(path, err.message.clone());
-                        } else if root.is_ok() {
+                            continue;
+                        }
+                        if root.is_ok() {
                             let top_level = anyhow!("{e}\n  while processing {path}");
                             root = Err(e.context(top_level));
+                        }
+                        if self.builder.check_limits().is_err() {
+                            if known == self.unsatisfiable_definitions.len() {
+                                self = self.probe_blocked_targets(
+                                    path,
+                                    &built.definitions,
+                                    checkpoint.as_ref().unwrap(),
+                                )?;
+                            }
+                            break;
                         }
                     }
                 }
@@ -201,15 +213,57 @@ impl Compiler {
                 break;
             }
             // The next pass reports impossible references at their use sites.
-            // All cached node and expression IDs belong to the discarded pass.
-            self = Self {
-                unsatisfiable_definitions: self.unsatisfiable_definitions,
-                pattern_cache: self.pattern_cache,
-                ..Self::new(self.options, checkpoint.as_ref().unwrap().clone())
-            };
+            self = self.restart(checkpoint.as_ref().unwrap());
         }
 
         Ok(self.builder.finalize(id))
+    }
+
+    fn restart(self, checkpoint: &GrammarBuilder) -> Self {
+        // All cached node and expression IDs belong to the discarded pass.
+        Self {
+            unsatisfiable_definitions: self.unsatisfiable_definitions,
+            pattern_cache: self.pattern_cache,
+            ..Self::new(self.options, checkpoint.clone())
+        }
+    }
+
+    // Speculative optional fields can exhaust the budget before we learn
+    // that their targets are impossible. Probe each blocked target and its
+    // dependencies once. Discard all generated nodes, even on success.
+    fn probe_blocked_targets(
+        mut self,
+        first: String,
+        definitions: &HashMap<String, Schema>,
+        checkpoint: &GrammarBuilder,
+    ) -> Result<Self> {
+        let mut pending = vec![first];
+        let mut seen = HashSet::default();
+        pending.extend(self.pending_definitions.drain(..).map(|(path, _)| path));
+        self = self.restart(checkpoint);
+        while let Some(path) = pending.pop() {
+            if !seen.insert(path.clone()) {
+                continue;
+            }
+            let schema = definitions
+                .get(&path)
+                .ok_or_else(|| anyhow!("Definition not found: {path}"))?;
+            let mut result = self.gen_json(schema);
+            // Reuse scratch space while it fits. A previous probe must not
+            // consume the next target's budget.
+            if result.is_err() && self.builder.check_limits().is_err() {
+                self = self.restart(checkpoint);
+                result = self.gen_json(schema);
+            }
+            if let Err(e) = result {
+                if let Some(err) = e.downcast_ref::<UnsatisfiableSchemaError>() {
+                    self.unsatisfiable_definitions
+                        .insert(path, err.message.clone());
+                }
+            }
+            pending.extend(self.pending_definitions.drain(..).map(|(path, _)| path));
+        }
+        Ok(self)
     }
 
     fn gen_json(&mut self, json_schema: &Schema) -> Result<NodeRef> {

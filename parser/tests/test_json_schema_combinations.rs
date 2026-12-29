@@ -209,6 +209,50 @@ fn ref_impossible_aliases_do_not_duplicate_the_grammar() {
 }
 
 #[test]
+fn ref_impossible_fields_under_grammar_limit() {
+    use llguidance::{api::ParserLimits, GrammarBuilder, JsonCompileOptions};
+
+    let mut schema = json!({
+        "$schema":DRAFT7,
+        "definitions":{
+            "never":{"type":"string", "minLength":2, "maxLength":1},
+            "wrapper":{"type":"object", "required":["p"], "properties":{"p":{"$ref":"#/definitions/never"}}}
+        },
+        "type":"object", "properties":{}, "additionalProperties":false
+    });
+    let compile = |schema| {
+        let limits = ParserLimits {
+            max_grammar_size: 220,
+            ..Default::default()
+        };
+        JsonCompileOptions::default().json_to_llg(GrammarBuilder::new(None, limits), schema)
+    };
+    let empty = compile(schema.clone()).unwrap().builder.size();
+    for (name, ty) in [("never", "string"), ("wrapper", "object")] {
+        for i in 0..200 {
+            schema["properties"][format!("field{i}")] = json!({
+                "$ref":format!("#/definitions/{name}"), "type":ty
+            });
+        }
+        assert_eq!(compile(schema.clone()).unwrap().builder.size(), empty);
+        json_schema_check(&schema, &json!({}), true);
+        json_schema_check(&schema, &json!({"field0":"a"}), false);
+    }
+    // A recursive dependency in the worklist must not keep the probe alive.
+    schema["definitions"]["wrapper"]["properties"]["next"] =
+        json!({"$ref":"#/definitions/wrapper"});
+    assert_eq!(compile(schema.clone()).unwrap().builder.size(), empty);
+
+    // If the properties can really be present, the limit must still apply.
+    schema["definitions"]["never"] = json!({"type":"string"});
+    assert!(compile(schema)
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("grammar size"));
+}
+
+#[test]
 fn ref_to_unsatisfiable_property() {
     let schema = json!({
         "$schema": DRAFT7,
