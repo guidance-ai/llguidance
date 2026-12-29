@@ -94,6 +94,12 @@ pub enum Schema {
     Ref(String),
 }
 
+pub(super) struct RefComparisons<'a> {
+    pub results: HashMap<(&'a str, *const Schema), bool>,
+    pub depth_left: usize,
+    pub max_size: usize,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct NumberSchema {
     pub minimum: Option<f64>,
@@ -419,8 +425,7 @@ impl Schema {
         other: &'a Schema,
         patterns: &mut PatternPropertyCache,
         defs: &'a HashMap<String, Schema>,
-        refs: &mut usize,
-        active: &mut Vec<&'a str>,
+        refs: &mut RefComparisons<'a>,
     ) -> bool {
         match (self, other) {
             (Schema::Unsatisfiable(_), _) => true,
@@ -428,19 +433,28 @@ impl Schema {
             (Schema::Any, _) => false,
             (_, Schema::Any) => false,
             (Schema::Ref(uri), other) | (other, Schema::Ref(uri)) => {
-                // A recursive property doesn't prove disjointness, but a
-                // later discriminator might. Bound shared subtrees as well.
-                if *refs == 0 || active.contains(&uri.as_str()) {
+                // The same target can occur on both sides at different depths.
+                // The operands are immutably borrowed for this comparison, so
+                // the address identifies a node without comparing whole trees.
+                let pair = (uri.as_str(), std::ptr::from_ref(other));
+                if let Some(&result) = refs.results.get(&pair) {
+                    return result;
+                }
+                if refs.depth_left == 0 || refs.results.len() >= refs.max_size {
                     return false;
                 }
                 let Some(target) = defs.get(uri) else {
                     return false;
                 };
-                *refs -= 1;
-                active.push(uri);
-                let disjoint =
-                    target.is_verifiably_disjoint_from(other, patterns, defs, refs, active);
-                active.pop();
+                // A cycle cannot prove disjointness. Memoize the final result
+                // so shared subtrees need only be compared once.
+                refs.results.insert(pair, false);
+                refs.depth_left -= 1;
+                let disjoint = target.is_verifiably_disjoint_from(other, patterns, defs, refs);
+                refs.depth_left += 1;
+                if disjoint {
+                    refs.results.insert(pair, true);
+                }
                 disjoint
             }
             (Schema::Boolean(value1), Schema::Boolean(value2)) => {
@@ -448,10 +462,10 @@ impl Schema {
             }
             (Schema::AnyOf(options) | Schema::OneOf(options), _) => options
                 .iter()
-                .all(|opt| opt.is_verifiably_disjoint_from(other, patterns, defs, refs, active)),
+                .all(|opt| opt.is_verifiably_disjoint_from(other, patterns, defs, refs)),
             (_, Schema::AnyOf(options) | Schema::OneOf(options)) => options
                 .iter()
-                .all(|opt| self.is_verifiably_disjoint_from(opt, patterns, defs, refs, active)),
+                .all(|opt| self.is_verifiably_disjoint_from(opt, patterns, defs, refs)),
             // TODO: could actually compile the regexes and check for overlap
             (
                 Schema::String(StringSchema {
@@ -467,7 +481,7 @@ impl Schema {
                 o1.required.union(&o2.required).any(|key| {
                     let prop1 = patterns.property_schema(o1, key).unwrap_or(&Schema::Any);
                     let prop2 = patterns.property_schema(o2, key).unwrap_or(&Schema::Any);
-                    prop1.is_verifiably_disjoint_from(prop2, patterns, defs, refs, active)
+                    prop1.is_verifiably_disjoint_from(prop2, patterns, defs, refs)
                 })
             }
             _ => {

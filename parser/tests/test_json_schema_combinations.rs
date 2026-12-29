@@ -292,6 +292,81 @@ fn oneof_ref_cycle_before_discriminator() {
 }
 
 #[test]
+fn oneof_ref_reused_by_the_other_branch() {
+    let a = json!({"$ref":"#/definitions/a", "type":"object"});
+    let b = json!({"$ref":"#/definitions/b", "type":"object"});
+    for options in [json!([a, b]), json!([b, a])] {
+        let schema = json!({
+            "$schema":DRAFT7,
+            "definitions":{
+                "a":{"type":"object", "required":["p"], "properties":{"p":{"type":"string"}}},
+                "b":{"type":"object", "required":["p"], "properties":{"p":a}}
+            },
+            "oneOf":options
+        });
+        json_schema_check(&schema, &json!({"p":"x"}), true);
+        json_schema_check(&schema, &json!({"p":{"p":"x"}}), true);
+        json_schema_check(&schema, &json!({"p":{"p":1}}), false);
+    }
+}
+
+#[test]
+fn oneof_ref_width_does_not_count_as_depth() {
+    let mut required: Vec<_> = (0..130).map(|i| format!("p{i}")).collect();
+    let mut left = json!({});
+    let mut right = json!({});
+    let mut value = json!({});
+    for name in &required {
+        left[name] = json!({"$ref":"#/definitions/flag", "type":"boolean"});
+        right[name] = json!({"type":"boolean"});
+        value[name] = json!(true);
+    }
+    required.push("tag".into());
+    left["tag"] = json!({"$ref":"#/definitions/a", "type":"string"});
+    right["tag"] = json!({"$ref":"#/definitions/b", "type":"string"});
+    let schema = json!({
+        "$schema":DRAFT7,
+        "definitions":{"flag":{"type":"boolean"}, "a":{"const":"a"}, "b":{"const":"b"}},
+        "oneOf":[
+            {"type":"object", "required":required, "properties":left},
+            {"type":"object", "required":required, "properties":right}
+        ]
+    });
+    value["tag"] = json!("a");
+    json_schema_check(&schema, &value, true);
+    value["tag"] = json!("c");
+    json_schema_check(&schema, &value, false);
+}
+
+#[test]
+fn oneof_ref_shared_subtrees_before_discriminator() {
+    let mut defs = json!({"a":{"const":"a"}, "b":{"const":"b"}});
+    let mut branches = vec![];
+    for tag in ["a", "b"] {
+        let mut node = json!({"type":"null"});
+        // Each level shares the previous one. Re-expanding both children
+        // during every comparison would use exponentially many lookups.
+        for i in 0..15 {
+            let name = format!("{tag}{i}");
+            defs[&name] = json!({
+                "type":"object", "required":["x","y"], "properties":{"x":node, "y":node}
+            });
+            node = json!({"$ref":format!("#/definitions/{name}")});
+        }
+        branches.push(json!({
+            "type":"object", "required":["data","tag"],
+            "properties":{
+                "data":{"anyOf":[node, {"type":"null"}]},
+                "tag":{"$ref":format!("#/definitions/{tag}"), "type":"string"}
+            }
+        }));
+    }
+    let schema = json!({"$schema":DRAFT7, "definitions":defs, "oneOf":branches});
+    json_schema_check(&schema, &json!({"data":null,"tag":"b"}), true);
+    json_schema_check(&schema, &json!({"data":null,"tag":"c"}), false);
+}
+
+#[test]
 fn oneof_ref_aliases_and_recursion() {
     let mut schema = json!({
         "$schema": DRAFT7,

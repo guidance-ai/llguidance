@@ -4,7 +4,7 @@ use derivre::{Regex, RegexAst, RegexBuilder};
 
 use super::{
     context::Context,
-    schema::{ObjectSchema, Schema, IMPLEMENTED, META_AND_ANNOTATIONS},
+    schema::{ObjectSchema, RefComparisons, Schema, IMPLEMENTED, META_AND_ANNOTATIONS},
 };
 
 pub struct SharedContext {
@@ -135,8 +135,13 @@ impl Context<'_> {
         } = &mut *shared;
         options.iter().enumerate().all(|(i, x)| {
             options[i + 1..].iter().all(|y| {
-                let mut refs = self.options.max_stack_level;
-                x.is_verifiably_disjoint_from(y, pattern_cache, defs, &mut refs, &mut Vec::new())
+                // Bound work on shared subtrees separately from recursion depth.
+                let mut refs = RefComparisons {
+                    results: HashMap::default(),
+                    depth_left: self.options.max_stack_level,
+                    max_size: self.options.max_size,
+                };
+                x.is_verifiably_disjoint_from(y, pattern_cache, defs, &mut refs)
             })
         })
     }
