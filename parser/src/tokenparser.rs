@@ -6,7 +6,7 @@ use crate::{
     infoln, panic_utils, warn, CancellationHandle, Instant, Logger, ParserFactory,
 };
 use anyhow::{ensure, Result};
-use toktrie::{InferenceCapabilities, SimpleVob, TokEnv, TokenId, INVALID_TOKEN};
+use toktrie::{AnythingGoes, InferenceCapabilities, SimpleVob, TokEnv, TokenId, INVALID_TOKEN};
 
 /// Token-level parser that drives a single constrained-generation session.
 ///
@@ -194,7 +194,8 @@ impl TokenParser {
     }
 
     pub fn final_bytes(&self) -> &[u8] {
-        &self.llm_bytes[self.grm_prefix.len()..]
+        let start = std::cmp::min(self.llm_bytes.len(), self.grm_prefix.len());
+        &self.llm_bytes[start..]
     }
 
     pub fn is_accepting(&mut self) -> bool {
@@ -231,21 +232,29 @@ impl TokenParser {
         &mut self,
         mut tokens: Vec<TokenId>,
         num_fixed: usize,
+        pending_bytes: usize,
     ) -> (Vec<TokenId>, usize) {
         let trie = self.token_env.tok_trie();
-        let (chop_tokens, chop_bytes) = self
-            .parser
-            .with_recognizer(|r| trie.chop_tokens(r, &tokens[num_fixed..]));
+        let (chop_tokens, chop_bytes) = if pending_bytes == 0 {
+            self.parser
+                .with_recognizer(|r| trie.chop_tokens(r, &tokens[num_fixed..]))
+        } else {
+            // `tokens` did not cover the entire byte slice, so `self.parser`'s
+            // recognizer is positioned past the pending suffix rather than at
+            // the end of `tokens`. Chop conservatively with `AnythingGoes`.
+            trie.chop_tokens(&mut AnythingGoes, &tokens[num_fixed..])
+        };
         infoln!(
             self,
-            "tokenize -> {}; chop: {} tokens, {} bytes",
+            "tokenize -> {}; chop: {} tokens, {} bytes (+ {} pending)",
             trie.tokens_dbg(&tokens),
             chop_tokens,
-            chop_bytes
+            chop_bytes,
+            pending_bytes
         );
         // here we remove a suffix from tokens that could be possibly tokenized differently
         tokens.truncate(tokens.len() - chop_tokens);
-        (tokens, chop_bytes)
+        (tokens, chop_bytes + pending_bytes)
     }
 
     pub fn process_prompt(&mut self, prompt: Vec<TokenId>) -> Vec<TokenId> {
@@ -266,8 +275,10 @@ impl TokenParser {
         let grm_bytes = self.parser.get_bytes().to_vec();
         prompt_bytes.extend_from_slice(&grm_bytes);
 
-        let (tokens, num_fixed) = self.token_env.tokenize_bytes_marker(&prompt_bytes);
-        let (res_prompt, chop_bytes) = self.tokenize_and_chop(tokens, num_fixed);
+        let (tokens, num_fixed, covered) =
+            self.token_env.tokenize_bytes_marker_exact(&prompt_bytes);
+        let (mut res_prompt, mut chop_bytes) =
+            self.tokenize_and_chop(tokens, num_fixed, prompt_bytes.len() - covered);
 
         let trie = self.token_env.tok_trie();
         infoln!(
@@ -278,9 +289,39 @@ impl TokenParser {
         );
 
         // if we moved a bunch of grammar to the prompt, update llm_tokens to reflect that
+        let prompt_len = prompt_bytes.len() - grm_bytes.len();
+        let mut applied_llm = None;
         if chop_bytes <= grm_bytes.len() {
-            self.llm_bytes = grm_bytes[0..grm_bytes.len() - chop_bytes].to_vec();
-            self.llm_tokens = self.token_env.tokenize_bytes_marker(&self.llm_bytes).0;
+            let llm_bytes = grm_bytes[0..grm_bytes.len() - chop_bytes].to_vec();
+            let (llm_tokens, _, llm_covered) =
+                self.token_env.tokenize_bytes_marker_exact(&llm_bytes);
+            if llm_covered == llm_bytes.len() {
+                applied_llm = Some((llm_bytes, llm_tokens));
+            } else {
+                // `llm_bytes` cannot be tokenized standalone (e.g. a token in
+                // `res_prompt` spanned the prompt/grammar boundary in an
+                // incomplete vocabulary). Pull the boundary-spanning token and
+                // any following tokens out of `res_prompt`, keeping its prompt
+                // bytes in `grm_prefix` and leaving the grammar bytes pending
+                // for healing.
+                let mut prefix_bytes = 0;
+                let mut keep_tokens = 0;
+                for &tok in &res_prompt {
+                    let tok_len = trie.decode_raw(&[tok]).len();
+                    if prefix_bytes == prompt_len || prefix_bytes + tok_len > prompt_len {
+                        break;
+                    }
+                    prefix_bytes += tok_len;
+                    keep_tokens += 1;
+                }
+                res_prompt.truncate(keep_tokens);
+                chop_bytes = prompt_bytes.len() - prefix_bytes;
+            }
+        }
+
+        if let Some((llm_bytes, llm_tokens)) = applied_llm {
+            self.llm_bytes = llm_bytes;
+            self.llm_tokens = llm_tokens;
             self.parser.apply_forced(self.llm_bytes.len());
             let decoded = self.tok_trie().decode_raw(&self.llm_tokens);
             if !self.llm_bytes.is_empty()
@@ -295,9 +336,7 @@ impl TokenParser {
             infoln!(self, "ini_tokens: {}", trie.tokens_dbg(&self.llm_tokens));
         } else {
             // pretend the final bit of prompt was the prefix of the grammar
-            self.grm_prefix = prompt_bytes
-                [prompt_bytes.len() - chop_bytes..prompt_bytes.len() - grm_bytes.len()]
-                .to_vec();
+            self.grm_prefix = prompt_bytes[prompt_bytes.len() - chop_bytes..prompt_len].to_vec();
             infoln!(
                 self,
                 "force_prefix: {:?}",
@@ -442,12 +481,14 @@ impl TokenParser {
             self.llm_bytes.len()
         );
 
-        self.parser.rollback(bytes_to_drop)?;
+        let new_byte_len = self.llm_bytes.len() - bytes_to_drop;
+        let parser_bytes_to_drop = self.llm_bytes.len().saturating_sub(self.grm_prefix.len())
+            - new_byte_len.saturating_sub(self.grm_prefix.len());
+        self.parser.rollback(parser_bytes_to_drop)?;
 
         self.max_tokens_total = self.max_tokens_total.saturating_add(n_tokens);
         self.llm_tokens.truncate(new_len);
-        self.llm_bytes
-            .truncate(self.llm_bytes.len() - bytes_to_drop);
+        self.llm_bytes.truncate(new_byte_len);
         self.clear_caches();
 
         Ok(())
@@ -748,10 +789,12 @@ impl TokenParser {
             forced_bytes.len() > num_existing_bytes && self.token_env.tokenize_is_canonical();
         if do_force {
             let t0 = Instant::now();
-            let (mut tokens, mut num_fixed) = self.token_env.tokenize_bytes_marker(&forced_bytes);
+            let (mut tokens, mut num_fixed, mut covered) =
+                self.token_env.tokenize_bytes_marker_exact(&forced_bytes);
             if self.parser.check_cancelled().is_err() {
                 return (Vec::new(), Vec::new());
             }
+            let mut active_len = forced_bytes.len();
             if !tokens.starts_with(&existing_tokens) {
                 // whoops, re-tokenize without the prefix
                 let trie = self.token_env.tok_trie();
@@ -761,21 +804,22 @@ impl TokenParser {
                     trie.tokens_dbg(&existing_tokens),
                     trie.tokens_dbg(&tokens),
                 );
-                (tokens, num_fixed) = self
-                    .token_env
-                    .tokenize_bytes_marker(&forced_bytes[num_existing_bytes..]);
+                let tail = &forced_bytes[num_existing_bytes..];
+                active_len = tail.len();
+                (tokens, num_fixed, covered) = self.token_env.tokenize_bytes_marker_exact(tail);
                 infoln!(
                     self,
                     "re-tokenized: {} from: {:?}",
                     trie.tokens_dbg(&tokens),
-                    &forced_bytes[num_existing_bytes..]
+                    tail
                 );
                 existing_tokens.clear();
             } else {
                 num_fixed = std::cmp::max(existing_tokens.len(), num_fixed);
             }
 
-            let (mut grm_tokens, chop_bytes) = self.tokenize_and_chop(tokens, num_fixed);
+            let (mut grm_tokens, chop_bytes) =
+                self.tokenize_and_chop(tokens, num_fixed, active_len - covered);
             assert!(grm_tokens.starts_with(&existing_tokens));
             grm_tokens.drain(..existing_tokens.len());
 
