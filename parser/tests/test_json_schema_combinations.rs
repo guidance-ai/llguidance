@@ -164,6 +164,51 @@ fn ref_unsatisfiable_through_alias() {
 }
 
 #[test]
+fn ref_impossible_property_with_min_properties() {
+    let schema = json!({
+        "$schema": DRAFT7,
+        "definitions": {"never": {"type":"string", "minLength":2, "maxLength":1}},
+        "type":"object", "minProperties":1,
+        "properties":{"x":{"$ref":"#/definitions/never", "type":"string"}}
+    });
+    json_schema_check(&schema, &json!({"y":1}), true);
+    json_schema_check(&schema, &json!({}), false);
+    json_schema_check(&schema, &json!({"x":"a"}), false);
+}
+
+#[test]
+fn ref_impossible_aliases_do_not_duplicate_the_grammar() {
+    use llguidance::{api::ParserLimits, GrammarBuilder, JsonCompileOptions};
+
+    let mut schema = json!({
+        "$schema": DRAFT7,
+        "definitions":{"never":{"type":"string", "minLength":2, "maxLength":1}},
+        "type":"object", "additionalProperties":false,
+        "properties":{"x":{"$ref":"#/definitions/never", "type":"string"}}
+    });
+    for i in 0..10 {
+        schema["properties"][format!("a{i}")] = json!({"type":"string"});
+    }
+    let size = |schema| {
+        let limits = ParserLimits {
+            max_grammar_size: 220,
+            ..Default::default()
+        };
+        JsonCompileOptions::default()
+            .json_to_llg(GrammarBuilder::new(None, limits), schema)
+            .unwrap()
+            .builder
+            .size()
+    };
+    let direct = size(schema.clone());
+    for i in 0..12 {
+        schema["definitions"][i.to_string()] = json!({"$ref":schema["properties"]["x"]["$ref"]});
+        schema["properties"]["x"]["$ref"] = json!(format!("#/definitions/{i}"));
+    }
+    assert_eq!(size(schema), direct);
+}
+
+#[test]
 fn ref_to_unsatisfiable_property() {
     let schema = json!({
         "$schema": DRAFT7,

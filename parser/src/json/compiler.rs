@@ -170,8 +170,13 @@ impl Compiler {
             self.builder.add_warning(w);
         }
 
+        // A builder can already contain other grammars (e.g. a Lark rule
+        // embedding JSON). Preserve those, but no symbols from failed passes.
+        let checkpoint = (!built.definitions.is_empty()).then(|| self.builder.clone());
         loop {
-            let root = self.gen_json(&built.schema)?;
+            // Even a support check such as minProperties can depend on which
+            // optional properties survive. Finish their pending targets first.
+            let mut root = self.gen_json(&built.schema);
             let known = self.unsatisfiable_definitions.len();
             while let Some((path, pl)) = self.pending_definitions.pop() {
                 let schema = built
@@ -184,22 +189,24 @@ impl Compiler {
                         if let Some(err) = e.downcast_ref::<UnsatisfiableSchemaError>() {
                             self.unsatisfiable_definitions
                                 .insert(path, err.message.clone());
-                        } else {
+                        } else if root.is_ok() {
                             let top_level = anyhow!("{e}\n  while processing {path}");
-                            return Err(e.context(top_level));
+                            root = Err(e.context(top_level));
                         }
                     }
                 }
             }
             if known == self.unsatisfiable_definitions.len() {
-                self.builder.set_start_node(root);
+                self.builder.set_start_node(root?);
                 break;
             }
-            // An impossible target discovered during code generation must be
-            // reported at its use site, where a union or optional field can skip it.
-            // Retry only when we learned about a new target, without following
-            // references recursively or linking the rejected grammar to the root.
-            self.definitions.clear();
+            // The next pass reports impossible references at their use sites.
+            // All cached node and expression IDs belong to the discarded pass.
+            self = Self {
+                unsatisfiable_definitions: self.unsatisfiable_definitions,
+                pattern_cache: self.pattern_cache,
+                ..Self::new(self.options, checkpoint.as_ref().unwrap().clone())
+            };
         }
 
         Ok(self.builder.finalize(id))

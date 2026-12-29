@@ -118,10 +118,10 @@ impl Context<'_> {
     }
 
     pub fn ref_schema(&self, uri: String) -> Schema {
-        // An impossible branch can be skipped here, but would fail the entire
-        // grammar if compiled later as a pending definition.
+        // Propagate impossible branches at the use site. Reuse an alias's
+        // target URI so that the compiler needn't retry once per alias.
         match self.shared.borrow().defs.get(&uri) {
-            Some(schema @ Schema::Unsatisfiable(_)) => schema.clone(),
+            Some(schema @ (Schema::Unsatisfiable(_) | Schema::Ref(_))) => schema.clone(),
             _ => Schema::Ref(uri),
         }
     }
