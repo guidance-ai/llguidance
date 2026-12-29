@@ -414,27 +414,44 @@ impl Schema {
         Ok(merged.normalize(ctx))
     }
 
-    pub(super) fn is_verifiably_disjoint_from(
-        &self,
-        other: &Schema,
+    pub(super) fn is_verifiably_disjoint_from<'a>(
+        &'a self,
+        other: &'a Schema,
         patterns: &mut PatternPropertyCache,
+        defs: &'a HashMap<String, Schema>,
+        refs: &mut usize,
+        active: &mut Vec<&'a str>,
     ) -> bool {
         match (self, other) {
             (Schema::Unsatisfiable(_), _) => true,
             (_, Schema::Unsatisfiable(_)) => true,
             (Schema::Any, _) => false,
             (_, Schema::Any) => false,
-            // A nested or recursive reference does not establish disjointness.
-            (Schema::Ref(_), _) | (_, Schema::Ref(_)) => false,
+            (Schema::Ref(uri), other) | (other, Schema::Ref(uri)) => {
+                // A recursive property doesn't prove disjointness, but a
+                // later discriminator might. Bound shared subtrees as well.
+                if *refs == 0 || active.contains(&uri.as_str()) {
+                    return false;
+                }
+                let Some(target) = defs.get(uri) else {
+                    return false;
+                };
+                *refs -= 1;
+                active.push(uri);
+                let disjoint =
+                    target.is_verifiably_disjoint_from(other, patterns, defs, refs, active);
+                active.pop();
+                disjoint
+            }
             (Schema::Boolean(value1), Schema::Boolean(value2)) => {
                 value1.is_some() && value2.is_some() && value1 != value2
             }
             (Schema::AnyOf(options) | Schema::OneOf(options), _) => options
                 .iter()
-                .all(|opt| opt.is_verifiably_disjoint_from(other, patterns)),
+                .all(|opt| opt.is_verifiably_disjoint_from(other, patterns, defs, refs, active)),
             (_, Schema::AnyOf(options) | Schema::OneOf(options)) => options
                 .iter()
-                .all(|opt| self.is_verifiably_disjoint_from(opt, patterns)),
+                .all(|opt| self.is_verifiably_disjoint_from(opt, patterns, defs, refs, active)),
             // TODO: could actually compile the regexes and check for overlap
             (
                 Schema::String(StringSchema {
@@ -450,7 +467,7 @@ impl Schema {
                 o1.required.union(&o2.required).any(|key| {
                     let prop1 = patterns.property_schema(o1, key).unwrap_or(&Schema::Any);
                     let prop2 = patterns.property_schema(o2, key).unwrap_or(&Schema::Any);
-                    prop1.is_verifiably_disjoint_from(prop2, patterns)
+                    prop1.is_verifiably_disjoint_from(prop2, patterns, defs, refs, active)
                 })
             }
             _ => {

@@ -200,6 +200,53 @@ fn oneof_uses_ref_targets_in_draft7() {
 }
 
 #[test]
+fn oneof_ref_discriminator_in_draft7() {
+    let branch = |name| {
+        json!({
+            "type":"object", "required":["tag"],
+            "properties":{"tag":{"$ref":format!("#/definitions/{name}"), "type":"string"}}
+        })
+    };
+    let mut schema = json!({
+        "$schema": DRAFT7,
+        "definitions":{"a":{"const":"a"}, "b":{"const":"b"}},
+        "oneOf":[branch("a"),branch("b")]
+    });
+    json_schema_check(&schema, &json!({"tag":"a"}), true);
+    json_schema_check(&schema, &json!({"tag":"b"}), true);
+    json_schema_check(&schema, &json!({"tag":"c"}), false);
+    schema["definitions"]["b"] = json!({"$ref":"#/definitions/a"});
+    json_err_test(&schema, "oneOf constraints are not supported");
+    schema["definitions"]["b"] = branch("b");
+    schema["definitions"]["a"] = branch("a");
+    json_err_test(&schema, "oneOf constraints are not supported");
+}
+
+#[test]
+fn oneof_ref_cycle_before_discriminator() {
+    let branch = |key| {
+        json!({
+            "type":"object", "required":["next","tag"],
+            "properties":{
+                "next":{"$ref":format!("#/definitions/{key}")},
+                "tag":{"$ref":format!("#/definitions/tag{key}"), "type":"string"}
+            }
+        })
+    };
+    let schema = json!({
+        "$schema":DRAFT7,
+        "definitions":{
+            "a":{"anyOf":[branch("a"),{"type":"null"}]},
+            "b":{"anyOf":[branch("b"),{"type":"null"}]},
+            "taga":{"const":"a"}, "tagb":{"const":"b"}
+        },
+        "oneOf":[branch("a"), branch("b")]
+    });
+    json_schema_check(&schema, &json!({"next":null,"tag":"a"}), true);
+    json_schema_check(&schema, &json!({"next":null,"tag":"c"}), false);
+}
+
+#[test]
 fn oneof_ref_aliases_and_recursion() {
     let mut schema = json!({
         "$schema": DRAFT7,
