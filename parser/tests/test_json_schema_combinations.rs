@@ -6,12 +6,15 @@ use serde_json::{json, Value};
 
 use llg_test_utils::{json_err_test, json_schema_check, NumericBounds};
 
+const DRAFT7: &str = "http://json-schema.org/draft-07/schema#";
+const DRAFT2020: &str = "https://json-schema.org/draft/2020-12/schema";
+
 #[rstest]
 #[case::draft4("http://json-schema.org/draft-04/schema#", true)]
 #[case::draft6("http://json-schema.org/draft-06/schema#", true)]
-#[case::draft7("http://json-schema.org/draft-07/schema#", true)]
+#[case::draft7(DRAFT7, true)]
 #[case::draft2019("https://json-schema.org/draft/2019-09/schema", false)]
-#[case::draft2020("https://json-schema.org/draft/2020-12/schema", false)]
+#[case::draft2020(DRAFT2020, false)]
 fn ref_siblings_by_draft(#[case] draft: &str, #[case] ignore_siblings: bool) {
     let schema = json!({
         "$schema": draft,
@@ -29,8 +32,8 @@ fn ref_siblings_by_draft(#[case] draft: &str, #[case] ignore_siblings: bool) {
 #[case::legacy_to_modern(true)]
 #[case::modern_to_legacy(false)]
 fn ref_siblings_in_another_draft(#[case] modern_target: bool) {
-    let legacy = ("http://json-schema.org/draft-07/schema#", "definitions");
-    let modern = ("https://json-schema.org/draft/2020-12/schema", "$defs");
+    let legacy = (DRAFT7, "definitions");
+    let modern = (DRAFT2020, "$defs");
     let ((source, defs), (target, inner)) = if modern_target {
         (legacy, modern)
     } else {
@@ -51,6 +54,33 @@ fn ref_siblings_in_another_draft(#[case] modern_target: bool) {
     json_schema_check(&schema, &json!("a"), true);
     json_schema_check(&schema, &json!("ab"), !modern_target);
     json_schema_check(&schema, &json!(42), false);
+}
+
+#[rstest]
+#[case::legacy_to_modern(DRAFT7, DRAFT2020)]
+#[case::modern_to_legacy(DRAFT2020, DRAFT7)]
+fn local_ref_siblings_by_target_draft(#[case] source: &str, #[case] target: &str) {
+    let mut schema = json!({
+        "$schema": source,
+        "definitions": {
+            "string": {"type": "string"},
+            "root": {"$ref": "#/definitions/string", "maxLength": 1},
+            "back": {"$schema": target, "$ref": "#/definitions/root"},
+            "direct": {"$schema": target, "$ref": "#/definitions/string", "maxLength": 1},
+            "nested": {"$schema": target, "properties": {
+                "entry": {"$ref": "#/definitions/string", "maxLength": 1}
+            }}
+        }
+    });
+    for (path, draft) in [
+        ("direct", target),
+        ("nested/properties/entry", target),
+        ("back", source),
+    ] {
+        schema["allOf"] = json!([{"$ref": format!("#/definitions/{path}")}]);
+        json_schema_check(&schema, &json!("a"), true);
+        json_schema_check(&schema, &json!("ab"), draft == DRAFT7);
+    }
 }
 
 #[test]

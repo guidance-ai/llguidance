@@ -152,7 +152,6 @@ impl<'a> ResourceRef<'a> {
         self.contents
     }
     #[must_use]
-    #[allow(dead_code)]
     pub fn draft(&self) -> Draft {
         self.draft
     }

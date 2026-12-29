@@ -54,8 +54,11 @@ impl<'a> Context<'a> {
         Ok(ctx)
     }
 
-    pub fn in_subresource(&'a self, _resource: ResourceRef) -> Result<Context<'a>> {
-        Ok(self.clone())
+    pub fn in_subresource(&'a self, resource: ResourceRef) -> Result<Context<'a>> {
+        Ok(Context {
+            draft: resource.draft(),
+            ..self.clone()
+        })
     }
 
     pub fn as_resource_ref<'r>(&'a self, contents: &'r Value) -> Result<ResourceRef<'r>> {
@@ -67,8 +70,11 @@ impl<'a> Context<'a> {
     }
 
     pub fn lookup_resource(&'a self, reference: &str) -> Result<ResourceRef<'a>> {
+        // Local pointers start at the document root, not in the referring draft.
+        let mut content = self.root_doc.as_ref();
+        let mut draft = draft_for(DEFAULT_DRAFT, content)?;
         if reference == "#" || reference == "#/" {
-            return self.as_resource_ref(self.root_doc.as_ref());
+            return Ok(draft.create_resource_ref(content));
         }
 
         if !reference.starts_with("#/") {
@@ -77,7 +83,6 @@ impl<'a> Context<'a> {
                 reference
             ));
         }
-        let mut content = self.root_doc.as_ref();
         for segment in reference[2..].split('/') {
             if content.is_array() {
                 let index = segment.parse::<usize>()?;
@@ -93,8 +98,9 @@ impl<'a> Context<'a> {
                     reference
                 ));
             }
+            draft = draft_for(draft, content)?;
         }
 
-        self.as_resource_ref(content)
+        Ok(draft.create_resource_ref(content))
     }
 }
