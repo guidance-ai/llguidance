@@ -142,6 +142,19 @@ fn json_number(num: &NumberSchema) -> Result<RegexAst> {
     let mut ast = RegexAst::Regex(rx);
     if let Some(d) = num.multiple_of.as_ref() {
         ast = RegexAst::And(vec![ast, signed_multiple_of_ast(d.coef, d.exp)]);
+    } else {
+        // The mantissa is already in range. Only allow powers of ten that keep
+        // every such value in range. A zero or absent bound imposes no limit
+        // on scaling in either direction, even when zero itself is excluded.
+        let can_shrink = minimum.is_none_or(|m| m <= 0.0) && maximum.is_none_or(|m| m >= 0.0);
+        let can_grow = minimum.is_none_or(|m| m >= 0.0) && maximum.is_none_or(|m| m <= 0.0);
+        let exponent = match (can_shrink, can_grow) {
+            (true, true) => r"([eE][+-]?[0-9]+)?",
+            (true, false) => r"([eE](-[0-9]+|\+?0+))?",
+            (false, true) => r"([eE](\+?[0-9]+|-0+))?",
+            (false, false) => r"([eE][+-]?0+)?",
+        };
+        ast = RegexAst::Concat(vec![ast, RegexAst::Regex(exponent.to_string())]);
     }
     Ok(ast)
 }
@@ -442,7 +455,7 @@ pub fn rx_float_range(
     right_inclusive: bool,
 ) -> Result<String> {
     match (left, right) {
-        (None, None) => Ok("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?".to_string()),
+        (None, None) => Ok("-?(0|[1-9][0-9]*)(\\.[0-9]+)?".to_string()),
         (Some(left), None) => {
             if left < 0.0 {
                 Ok(mk_or(vec![
