@@ -3306,9 +3306,7 @@
   "Github_hard---o16749.json": {
     "json_error": "Unknown format: regex"
   },
-  "Github_hard---o17383.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing http://iccl.inf.tu-dresden.de/marpl/schema#/definitions/relational-atom-with-function-term"
-  },
+  "Github_hard---o17383.json": {},
   "Github_hard---o17394.json": {},
   "Github_hard---o17529.json": {
     "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf"
@@ -4070,7 +4068,7 @@
   "Github_hard---o5790.json": {},
   "Github_hard---o57978.json": {},
   "Github_hard---o58218.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing json-schema:///#/definitions/relationships"
+    "validation_error": "test #0: token not accepted at ⟦atches‧?‧limit‧=‧10‧&‧offset‧=‧0‧\",\"‧last‧\":\"‧https‧://‧api‧.example‧.com‧/m‧atches‧?‧limit‧=‧10‧&‧offset‧=‧90‧\",\"‧prev‧\":‧null‧,\"‧next‧\":\"‧https‧://‧api‧.example‧.com‧/m‧atches‧?‧limit‧=‧10‧&‧offset‧=‧10‧\"},\"⟧ * ⟦meta⟧ * ⟦\":{\"‧count‧\":‧100⟧ forced tokens \"⟦json‧api⟧\" != \"⟦meta‧\\\":{\\\"⟧\""
   },
   "Github_hard---o58281.json": {
     "json_error": "Unknown format: url"
@@ -4510,9 +4508,7 @@
   "Github_hard---o78777.json": {},
   "Github_hard---o78891.json": {},
   "Github_hard---o78893.json": {},
-  "Github_hard---o79008.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing https://dependency-cruiser.js.org/schema/configuration.schema.json#/definitions/AllowedRuleType"
-  },
+  "Github_hard---o79008.json": {},
   "Github_hard---o79015.json": {
     "json_error": "Unknown format: uri-reference"
   },
@@ -6254,9 +6250,7 @@
   "Github_medium---o6213.json": {},
   "Github_medium---o6214.json": {},
   "Github_medium---o6222.json": {},
-  "Github_medium---o6226.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf"
-  },
+  "Github_medium---o6226.json": {},
   "Github_medium---o6230.json": {},
   "Github_medium---o6231.json": {},
   "Github_medium---o6232.json": {},
@@ -6509,7 +6503,7 @@
   "Github_medium---o68603.json": {},
   "Github_medium---o68630.json": {},
   "Github_medium---o68694.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf"
+    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing json-schema:///#/definitions/singleReference"
   },
   "Github_medium---o68724.json": {},
   "Github_medium---o68725.json": {},
@@ -7968,7 +7962,7 @@
   "Github_ultra---o26314.json": {},
   "Github_ultra---o32645.json": {},
   "Github_ultra---o33032.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf"
+    "validation_error": "test #0: token not accepted at ⟦text‧\":\"‧Middle‧ message‧\"}‧],\"‧start‧\":[{\"‧character‧\":\"‧ELL‧IS‧\",\"‧text‧\":\"‧Start‧ message‧\"}‧]}‧,\"‧name‧\":\"‧Mission‧ ‧1‧\"}‧],\"‧name‧\":\"‧Level‧ ‧1‧\"}‧]}‧,\"‧ch‧allenges‧\":{\"‧challenge‧1‧\":{\"‧template‧\":\"‧E‧gg‧Game‧\",\"‧linked‧Gen‧es⟧ * ⟦\":{\"⟧ * ⟦dr‧akes‧\":[‧0⟧ mask: TokenSet: 123226/128256; ALL EXCEPT EOS ⟨\"⟩ ≺HEX[a1]≻ ≺HEX[a2]≻ ≺HEX[a3]≻ ≺HEX[a4]≻ ≺HEX[a5]≻ ≺HEX[a6]≻ ≺HEX[a7]≻ ≺HEX[a8]≻ ≺HEX[a9]≻ ≺HEX[aa]≻ ≺HEX[ab]≻ ≺HEX[ac]≻ ≺HEX[ae]≻ ≺HEX[af]≻ ≺HEX[b0]≻ ≺HEX[b1]≻ ≺HEX[b2]≻ ≺HEX[b3]≻ ≺HEX[b4]≻ ≺HEX[b5]≻ ≺HEX[b6]≻ ≺HEX[b7]≻ ≺HEX[b8]≻ ≺HEX[b9]≻ ≺HEX[ba]≻ ≺HEX[bb]≻ ≺HEX[bc]≻ ≺HEX[bd]≻ ≺HEX[be]≻ ≺HEX[bf]≻ ≺HEX[c0]≻ ≺HEX[c1]≻ ≺HEX[f5]≻ ≺HEX[f6]≻ ≺HEX[f7]≻ ≺HEX[f8]≻ ≺HEX[f9]≻ ≺HEX[fa]≻ ≺HEX[fb]≻ ≺HEX[fc]≻ �.. (101 more)"
   },
   "Github_ultra---o34345.json": {},
   "Github_ultra---o358.json": {},
@@ -8151,7 +8145,7 @@
     "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing json-schema:///#"
   },
   "Github_ultra---o79009.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing https://dependency-cruiser.js.org/schema/cruise-result.schema.json#/definitions/AllowedRuleType"
+    "validation_error": "test #0: token not accepted at ⟦{\"⟧ * ⟦summary⟧ * ⟦\":{\"‧viol‧ations‧\":[⟧ forced tokens \"⟦modules⟧\" != \"⟦summary⟧\""
   },
   "Github_ultra---o80208.json": {},
   "Github_ultra---o80235.json": {},
@@ -11225,7 +11219,7 @@
   "JsonSchemaStore---pterodactyl.json": {},
   "JsonSchemaStore---publiccode.json": {},
   "JsonSchemaStore---pubspec.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing https://json.schemastore.org/pubspec#/definitions/dependency"
+    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing https://json.schemastore.org/pubspec#/definitions/versionConstraint"
   },
   "JsonSchemaStore---pull-request-labeler.json": {},
   "JsonSchemaStore---pulumi.json": {
