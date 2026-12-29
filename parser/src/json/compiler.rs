@@ -60,6 +60,7 @@ struct Compiler {
     options: JsonCompileOptions,
     definitions: HashMap<String, NodeRef>,
     pending_definitions: Vec<(String, NodeRef)>,
+    unsatisfiable_definitions: HashMap<String, String>,
     pattern_cache: PatternPropertyCache,
 
     any_cache: Option<NodeRef>,
@@ -139,6 +140,7 @@ impl Compiler {
             options,
             definitions: HashMap::default(),
             pending_definitions: vec![],
+            unsatisfiable_definitions: HashMap::default(),
             any_cache: None,
             string_cache: None,
             general_unicode_scalar_cache: None,
@@ -168,19 +170,36 @@ impl Compiler {
             self.builder.add_warning(w);
         }
 
-        let root = self.gen_json(&built.schema)?;
-        self.builder.set_start_node(root);
-
-        while let Some((path, pl)) = self.pending_definitions.pop() {
-            let schema = built
-                .definitions
-                .get(&path)
-                .ok_or_else(|| anyhow!("Definition not found: {}", path))?;
-            let compiled = self.gen_json(schema).map_err(|e| {
-                let top_level = anyhow!("{e}\n  while processing {path}");
-                e.context(top_level)
-            })?;
-            self.builder.set_placeholder(pl, compiled);
+        loop {
+            let root = self.gen_json(&built.schema)?;
+            let known = self.unsatisfiable_definitions.len();
+            while let Some((path, pl)) = self.pending_definitions.pop() {
+                let schema = built
+                    .definitions
+                    .get(&path)
+                    .ok_or_else(|| anyhow!("Definition not found: {}", path))?;
+                match self.gen_json(schema) {
+                    Ok(compiled) => self.builder.set_placeholder(pl, compiled),
+                    Err(e) => {
+                        if let Some(err) = e.downcast_ref::<UnsatisfiableSchemaError>() {
+                            self.unsatisfiable_definitions
+                                .insert(path, err.message.clone());
+                        } else {
+                            let top_level = anyhow!("{e}\n  while processing {path}");
+                            return Err(e.context(top_level));
+                        }
+                    }
+                }
+            }
+            if known == self.unsatisfiable_definitions.len() {
+                self.builder.set_start_node(root);
+                break;
+            }
+            // An impossible target discovered during code generation must be
+            // reported at its use site, where a union or optional field can skip it.
+            // Retry only when we learned about a new target, without following
+            // references recursively or linking the rejected grammar to the root.
+            self.definitions.clear();
         }
 
         Ok(self.builder.finalize(id))
@@ -308,6 +327,11 @@ impl Compiler {
     }
 
     fn get_definition(&mut self, reference: &str) -> Result<NodeRef> {
+        if let Some(message) = self.unsatisfiable_definitions.get(reference) {
+            return Err(anyhow!(UnsatisfiableSchemaError {
+                message: message.clone(),
+            }));
+        }
         if let Some(definition) = self.definitions.get(reference) {
             return Ok(*definition);
         }

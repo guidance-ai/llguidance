@@ -119,6 +119,51 @@ fn ref_to_unsatisfiable_branch(#[case] key: &str, #[case] target: &str) {
 }
 
 #[test]
+fn ref_unsatisfiable_during_compilation() {
+    // These constraints are only checked when generating the lexer or grammar.
+    for target in [
+        json!({"type":"string", "minLength":2, "maxLength":1}),
+        json!({"type":"string", "pattern":"^abc$", "maxLength":1}),
+        json!({"type":"number", "minimum":2, "maximum":1}),
+        json!({"type":"array", "minItems":2, "maxItems":1}),
+        json!({"type":"object", "required":["p"], "properties":{"p":false}}),
+    ] {
+        let schema = json!({
+            "$schema": DRAFT7,
+            "definitions": {"never": target},
+            "anyOf": [
+                {"$ref":"#/definitions/never", "type":target["type"]},
+                {"type":"boolean"}
+            ]
+        });
+        json_schema_check(&schema, &json!(true), true);
+        json_schema_check(&schema, &json!("a"), false);
+    }
+}
+
+#[test]
+fn ref_unsatisfiable_through_alias() {
+    let mut schema = json!({
+        "$schema": DRAFT7,
+        "definitions": {
+            "never": {"type":"string", "minLength":2, "maxLength":1},
+            "alias": {"$ref":"#/definitions/never"}
+        },
+        "type": "object",
+        "properties": {
+            "bad": {"$ref":"#/definitions/alias", "type":"string"},
+            "other": {"$ref":"#/definitions/never"},
+            "next": {"$ref":"#"}
+        }
+    });
+    json_schema_check(&schema, &json!({"next":{}}), true);
+    json_schema_check(&schema, &json!({"next":{"bad":"x"}}), false);
+    json_schema_check(&schema, &json!({"other":"xx"}), false);
+    schema["required"] = json!(["bad"]);
+    json_err_test(&schema, "required property 'bad' is unsatisfiable");
+}
+
+#[test]
 fn ref_to_unsatisfiable_property() {
     let schema = json!({
         "$schema": DRAFT7,
