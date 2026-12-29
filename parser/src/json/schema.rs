@@ -96,6 +96,7 @@ pub enum Schema {
 
 pub(super) struct RefComparisons<'a> {
     pub results: HashMap<(&'a str, *const Schema), bool>,
+    pub impossible: &'a HashMap<String, String>,
     pub depth_left: usize,
     pub max_size: usize,
 }
@@ -206,7 +207,7 @@ impl Schema {
     }
 
     /// Shallowly normalize the schema, removing any unnecessary nesting or empty options.
-    fn normalize(self, ctx: &Context) -> Schema {
+    fn normalize(self) -> Schema {
         match self {
             Schema::AnyOf(options) => {
                 let mut unsats = Vec::new();
@@ -258,11 +259,7 @@ impl Schema {
                     // Unwrap singleton
                     return valid.swap_remove(0);
                 }
-                if ctx.one_of_is_disjoint(&valid) {
-                    Schema::AnyOf(valid)
-                } else {
-                    Schema::OneOf(valid)
-                }
+                Schema::OneOf(valid)
             }
             other_schema => other_schema,
         }
@@ -417,7 +414,7 @@ impl Schema {
             //TODO: get types for error message
             _ => Schema::unsat("incompatible types"),
         };
-        Ok(merged.normalize(ctx))
+        Ok(merged.normalize())
     }
 
     pub(super) fn is_verifiably_disjoint_from<'a>(
@@ -430,9 +427,10 @@ impl Schema {
         match (self, other) {
             (Schema::Unsatisfiable(_), _) => true,
             (_, Schema::Unsatisfiable(_)) => true,
-            (Schema::Any, _) => false,
-            (_, Schema::Any) => false,
             (Schema::Ref(uri), other) | (other, Schema::Ref(uri)) => {
+                if refs.impossible.contains_key(uri) {
+                    return true;
+                }
                 // The same target can occur on both sides at different depths.
                 // The operands are immutably borrowed for this comparison, so
                 // the address identifies a node without comparing whole trees.
@@ -457,6 +455,7 @@ impl Schema {
                 }
                 disjoint
             }
+            (Schema::Any, _) | (_, Schema::Any) => false,
             (Schema::Boolean(value1), Schema::Boolean(value2)) => {
                 value1.is_some() && value2.is_some() && value1 != value2
             }
@@ -601,7 +600,7 @@ fn compile_resource(ctx: &Context, resource: ResourceRef) -> Result<Schema> {
 }
 
 fn compile_contents(ctx: &Context, contents: &Value) -> Result<Schema> {
-    compile_contents_inner(ctx, contents).map(|schema| schema.normalize(ctx))
+    compile_contents_inner(ctx, contents).map(Schema::normalize)
 }
 
 fn compile_contents_inner(ctx: &Context, contents: &Value) -> Result<Schema> {

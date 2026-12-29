@@ -1,6 +1,6 @@
 use crate::api::{LLGuidanceOptions, SkipSpec};
 use crate::grammar_builder::GrammarResult;
-use crate::json::schema::{NumberSchema, StringSchema};
+use crate::json::schema::{NumberSchema, RefComparisons, SchemaBuilderOptions, StringSchema};
 use crate::{regex_to_lark, HashMap, HashSet};
 use anyhow::{anyhow, bail, Context, Result};
 use derivre::{ExprRef, JsonQuoteOptions, RegexAst};
@@ -55,9 +55,10 @@ const UNICODE_SCALAR_ESCAPE_REGEX: &str = concat!(
     r"|[dD][89aAbB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2})"
 );
 
-struct Compiler {
+struct Compiler<'a> {
     builder: GrammarBuilder,
     options: JsonCompileOptions,
+    targets: &'a HashMap<String, Schema>,
     definitions: HashMap<String, NodeRef>,
     pending_definitions: Vec<(String, NodeRef)>,
     unsatisfiable_definitions: HashMap<String, String>,
@@ -106,14 +107,13 @@ impl JsonCompileOptions {
     }
 
     pub fn json_to_llg(&self, builder: GrammarBuilder, schema: Value) -> Result<GrammarResult> {
-        let compiler = Compiler::new(self.clone(), builder);
         #[cfg(feature = "jsonschema_validation")]
         {
             use crate::json_validation::validate_schema;
             validate_schema(&schema)?;
         }
 
-        compiler.execute(schema)
+        self.json_to_llg_no_validate(builder, schema)
     }
 
     pub fn json_to_llg_no_validate(
@@ -121,8 +121,10 @@ impl JsonCompileOptions {
         builder: GrammarBuilder,
         schema: Value,
     ) -> Result<GrammarResult> {
-        let compiler = Compiler::new(self.clone(), builder);
-        compiler.execute(schema)
+        let built = build_schema(schema, self)?;
+        let mut compiler = Compiler::new(self.clone(), builder, &built.definitions);
+        compiler.pattern_cache = built.pattern_cache;
+        compiler.execute(&built.schema, built.warnings)
     }
 
     pub fn apply_to(&self, schema: &mut Value) {
@@ -133,11 +135,16 @@ impl JsonCompileOptions {
     }
 }
 
-impl Compiler {
-    pub fn new(options: JsonCompileOptions, builder: GrammarBuilder) -> Self {
+impl<'defs> Compiler<'defs> {
+    fn new(
+        options: JsonCompileOptions,
+        builder: GrammarBuilder,
+        targets: &'defs HashMap<String, Schema>,
+    ) -> Self {
         Self {
             builder,
             options,
+            targets,
             definitions: HashMap::default(),
             pending_definitions: vec![],
             unsatisfiable_definitions: HashMap::default(),
@@ -151,7 +158,7 @@ impl Compiler {
         }
     }
 
-    pub fn execute(mut self, schema: Value) -> Result<GrammarResult> {
+    fn execute(mut self, schema: &Schema, warnings: Vec<String>) -> Result<GrammarResult> {
         let skip = if let Some(pattern) = &self.options.whitespace_pattern {
             RegexAst::Regex(pattern.clone())
         } else if self.options.whitespace_flexible {
@@ -163,24 +170,21 @@ impl Compiler {
             .builder
             .add_grammar_with_skip(LLGuidanceOptions::default(), SkipSpec::once(skip))?;
 
-        let built = build_schema(schema, &self.options)?;
-        self.pattern_cache = built.pattern_cache;
-
-        for w in built.warnings {
+        for w in warnings {
             self.builder.add_warning(w);
         }
 
         // A builder can already contain other grammars (e.g. a Lark rule
         // embedding JSON). Preserve those, but no symbols from failed passes.
-        let checkpoint = (!built.definitions.is_empty()).then(|| self.builder.clone());
+        let checkpoint = (!self.targets.is_empty()).then(|| self.builder.clone());
         loop {
             // Even a support check such as minProperties can depend on which
             // optional properties survive. Finish their pending targets first.
-            let mut root = self.gen_json(&built.schema);
+            let mut root = self.gen_json(schema);
             let known = self.unsatisfiable_definitions.len();
             while let Some((path, pl)) = self.pending_definitions.pop() {
-                let schema = built
-                    .definitions
+                let schema = self
+                    .targets
                     .get(&path)
                     .ok_or_else(|| anyhow!("Definition not found: {}", path))?;
                 match self.gen_json(schema) {
@@ -197,11 +201,8 @@ impl Compiler {
                         }
                         if self.builder.check_limits().is_err() {
                             if known == self.unsatisfiable_definitions.len() {
-                                self = self.probe_blocked_targets(
-                                    path,
-                                    &built.definitions,
-                                    checkpoint.as_ref().unwrap(),
-                                )?;
+                                self =
+                                    self.probe_blocked_targets(path, checkpoint.as_ref().unwrap())?;
                             }
                             break;
                         }
@@ -224,19 +225,14 @@ impl Compiler {
         Self {
             unsatisfiable_definitions: self.unsatisfiable_definitions,
             pattern_cache: self.pattern_cache,
-            ..Self::new(self.options, checkpoint.clone())
+            ..Self::new(self.options, checkpoint.clone(), self.targets)
         }
     }
 
     // Speculative optional fields can exhaust the budget before we learn
     // that their targets are impossible. Probe each blocked target and its
     // dependencies once. Discard all generated nodes, even on success.
-    fn probe_blocked_targets(
-        mut self,
-        first: String,
-        definitions: &HashMap<String, Schema>,
-        checkpoint: &GrammarBuilder,
-    ) -> Result<Self> {
+    fn probe_blocked_targets(mut self, first: String, checkpoint: &GrammarBuilder) -> Result<Self> {
         let mut pending = vec![first];
         let mut seen = HashSet::default();
         pending.extend(self.pending_definitions.drain(..).map(|(path, _)| path));
@@ -245,7 +241,8 @@ impl Compiler {
             if !seen.insert(path.clone()) {
                 continue;
             }
-            let schema = definitions
+            let schema = self
+                .targets
                 .get(&path)
                 .ok_or_else(|| anyhow!("Definition not found: {path}"))?;
             let mut result = self.gen_json(schema);
@@ -278,8 +275,8 @@ impl Compiler {
 
             Schema::Array(arr) => self.gen_json_array(arr),
             Schema::Object(obj) => self.gen_json_object(obj),
-            Schema::AnyOf(options) => self.process_any_of(options),
-            Schema::OneOf(options) => self.process_one_of(options),
+            Schema::AnyOf(options) => self.process_union(options, false),
+            Schema::OneOf(options) => self.process_union(options, true),
             Schema::Ref(uri) => self.get_definition(uri),
 
             Schema::Null | Schema::Boolean(_) | Schema::String(_) | Schema::Number(_) => {
@@ -288,14 +285,20 @@ impl Compiler {
         }
     }
 
-    fn process_one_of(&mut self, options: &[Schema]) -> Result<NodeRef> {
-        if self.options.coerce_one_of || self.options.lenient {
-            self.builder
-                .add_warning("oneOf not fully supported, falling back to anyOf. This may cause validation errors in some cases.".to_string());
-            self.process_any_of(options)
-        } else {
-            Err(anyhow!("oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf"))
-        }
+    fn one_of_is_disjoint(&mut self, options: &[&Schema]) -> bool {
+        let limits = SchemaBuilderOptions::default();
+        options.iter().enumerate().all(|(i, x)| {
+            options[i + 1..].iter().all(|y| {
+                // Bound work on shared subtrees separately from recursion depth.
+                let mut refs = RefComparisons {
+                    results: HashMap::default(),
+                    impossible: &self.unsatisfiable_definitions,
+                    depth_left: limits.max_stack_level,
+                    max_size: limits.max_size,
+                };
+                x.is_verifiably_disjoint_from(y, &mut self.pattern_cache, self.targets, &mut refs)
+            })
+        })
     }
 
     fn process_option(
@@ -311,10 +314,11 @@ impl Compiler {
         Ok(())
     }
 
-    fn process_any_of(&mut self, options: &[Schema]) -> Result<NodeRef> {
+    fn process_union(&mut self, options: &[Schema], exclusive: bool) -> Result<NodeRef> {
         let mut regex_nodes = vec![];
         let mut cfg_nodes = vec![];
         let mut errors = vec![];
+        let mut viable = vec![];
 
         for option in options.iter() {
             if let Err(err) = self.process_option(option, &mut regex_nodes, &mut cfg_nodes) {
@@ -322,9 +326,21 @@ impl Compiler {
                     Some(_) => errors.push(err),
                     None => return Err(err),
                 }
+            } else if exclusive {
+                viable.push(option);
             }
         }
 
+        // During normalization a recursive target may still be incomplete.
+        // Queue all branches before checking exclusivity so a later pass can
+        // drop targets that prove impossible during grammar generation.
+        if exclusive && !self.one_of_is_disjoint(&viable) {
+            if !self.options.coerce_one_of && !self.options.lenient {
+                bail!("oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf");
+            }
+            self.builder
+                .add_warning("oneOf not fully supported, falling back to anyOf. This may cause validation errors in some cases.".to_string());
+        }
         self.builder.check_limits()?;
 
         if !regex_nodes.is_empty() {
@@ -1291,9 +1307,11 @@ mod tests {
 
     #[test]
     fn json_quote_default_allows_u_escape() {
+        let targets = HashMap::default();
         let compiler = Compiler::new(
             JsonCompileOptions::default(),
             GrammarBuilder::new(None, ParserLimits::default()),
+            &targets,
         );
         let quoted = compiler.json_quote(RegexAst::EmptyString);
         match quoted {
@@ -1310,12 +1328,14 @@ mod tests {
 
     #[test]
     fn json_quote_uses_override_from_options() {
+        let targets = HashMap::default();
         let compiler = Compiler::new(
             JsonCompileOptions {
                 json_allowed_escapes: Some("nrbtf\\\"".to_string()),
                 ..Default::default()
             },
             GrammarBuilder::new(None, ParserLimits::default()),
+            &targets,
         );
         let quoted = compiler.json_quote(RegexAst::EmptyString);
         match quoted {
@@ -1327,9 +1347,11 @@ mod tests {
     /// Reuses one Unicode-scalar expression while keeping different string bounds distinct.
     #[test]
     fn general_unicode_strings_reuse_compiled_regex() {
+        let targets = HashMap::default();
         let mut compiler = Compiler::new(
             JsonCompileOptions::default(),
             GrammarBuilder::new(None, ParserLimits::default()),
+            &targets,
         );
 
         let unbounded = compiler.json_general_unicode_string(0, None).unwrap();

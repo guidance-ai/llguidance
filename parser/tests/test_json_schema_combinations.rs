@@ -535,6 +535,53 @@ fn ref_to_unsatisfiable_property() {
 }
 
 #[test]
+fn oneof_ref_completed_after_recursive_branch() {
+    let mut schema = json!({
+        "$schema": DRAFT7,
+        "definitions": {
+            "A": {
+                "type":"object", "minProperties":1, "maxProperties":0,
+                "properties":{"child":{"$ref":"#/definitions/B"}}
+            },
+            "B": {"oneOf":[{"$ref":"#/definitions/A"},{"type":"integer"}]}
+        },
+        "type":"object", "additionalProperties":false,
+        "properties":{
+            "bad":{"$ref":"#/definitions/A","type":"object"},
+            "good":{"$ref":"#/definitions/B","type":"integer"}
+        }
+    });
+    // B was normalized before A was known to be impossible.
+    json_schema_check(&schema, &json!({"good":1}), true);
+    json_schema_check(&schema, &json!({"good":{}}), false);
+    json_schema_check(&schema, &json!({"bad":{}}), false);
+    // A productive recursive object and an integer are also disjoint.
+    schema["definitions"]["A"]
+        .as_object_mut()
+        .unwrap()
+        .remove("maxProperties");
+    schema["definitions"]["A"]["required"] = json!(["child"]);
+    json_schema_check(&schema, &json!({"good":{"child":1}}), true);
+    json_schema_check(&schema, &json!({"good":{"child":"s"}}), false);
+    // The type next to the reference cannot prove exclusivity.
+    schema["definitions"]["B"]["oneOf"][1] = json!({"type":"object"});
+    json_err_test(&schema, "oneOf constraints are not supported");
+}
+
+#[test]
+fn oneof_ref_impossible_during_grammar_generation() {
+    let mut schema = json!({
+        "$schema": DRAFT7,
+        "definitions":{"never":{"type":"string","minLength":2,"maxLength":1}},
+        "oneOf":[{"$ref":"#/definitions/never","type":"string"},{"type":"string"}]
+    });
+    json_schema_check(&schema, &json!("ab"), true);
+    json_schema_check(&schema, &json!(1), false);
+    schema["definitions"]["never"]["minLength"] = json!(0);
+    json_err_test(&schema, "oneOf constraints are not supported");
+}
+
+#[test]
 fn oneof_uses_ref_targets_in_draft7() {
     let mut schema = json!({
         "$schema": DRAFT7,
