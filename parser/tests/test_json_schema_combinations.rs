@@ -105,6 +105,31 @@ fn local_ref_ignores_drafts_in_data(#[case] key: &str, #[case] data_draft: &str)
     json_schema_check(&schema, &json!("ab"), true);
 }
 
+#[rstest]
+#[case::any_of("anyOf", "#/definitions/never")]
+#[case::one_of_alias("oneOf", "#/definitions/alias")]
+fn ref_to_unsatisfiable_branch(#[case] key: &str, #[case] target: &str) {
+    let schema = json!({
+        "$schema": DRAFT7,
+        "definitions": {"never": false, "alias": {"$ref": "#/definitions/never"}},
+        (key): [{"$ref": target, "type":"string"}, {"type":"integer"}]
+    });
+    json_schema_check(&schema, &json!(42), true);
+    json_schema_check(&schema, &json!("a"), false);
+}
+
+#[test]
+fn ref_to_unsatisfiable_property() {
+    let schema = json!({
+        "$schema": DRAFT7,
+        "definitions": {"never": {"allOf": [{"type":"number"}, {"type":"string"}]}},
+        "type": "object",
+        "properties": {"x": {"type": "string", "$ref": "#/definitions/never"}}
+    });
+    json_schema_check(&schema, &json!({}), true);
+    json_schema_check(&schema, &json!({"x":"a"}), false);
+}
+
 #[test]
 fn oneof_uses_ref_targets_in_draft7() {
     let mut schema = json!({

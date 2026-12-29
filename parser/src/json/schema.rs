@@ -516,7 +516,7 @@ impl Schema {
                 let uri: String = ctx.normalize_ref(&reference)?;
                 if matches!(result, Schema::Any) {
                     define_ref(ctx, &uri)?;
-                    result = Schema::Ref(uri);
+                    result = ctx.ref_schema(uri);
                 } else {
                     result = intersect_ref(ctx, &uri, result, false, 0)?;
                 }

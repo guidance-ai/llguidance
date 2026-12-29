@@ -117,6 +117,15 @@ impl Context<'_> {
         self.shared.borrow().defs.get(uri).cloned()
     }
 
+    pub fn ref_schema(&self, uri: String) -> Schema {
+        // An impossible branch can be skipped here, but would fail the entire
+        // grammar if compiled later as a pending definition.
+        match self.shared.borrow().defs.get(&uri) {
+            Some(schema @ Schema::Unsatisfiable(_)) => schema.clone(),
+            _ => Schema::Ref(uri),
+        }
+    }
+
     pub fn one_of_is_disjoint(&self, options: &[Schema]) -> bool {
         let mut shared = self.shared.borrow_mut();
         let SharedContext {
