@@ -106,6 +106,51 @@ fn local_ref_ignores_drafts_in_data(#[case] key: &str, #[case] data_draft: &str)
 }
 
 #[test]
+fn oneof_uses_ref_targets_in_draft7() {
+    let mut schema = json!({
+        "$schema": DRAFT7,
+        "definitions": {
+            "s": {"type": "string"},
+            "n": {"type": "integer"}
+        },
+        "oneOf": [
+            {"$ref": "#/definitions/s", "type": "string"},
+            {"$ref": "#/definitions/n", "type": "integer"}
+        ]
+    });
+    json_schema_check(&schema, &json!("a"), true);
+    json_schema_check(&schema, &json!(1), true);
+    json_schema_check(&schema, &json!(false), false);
+
+    // The sibling types cannot prove disjointness when the targets overlap.
+    schema["definitions"]["n"] = json!({"type": "string"});
+    json_err_test(&schema, "oneOf constraints are not supported");
+    schema["oneOf"][1]["$ref"] = json!("#/definitions/s");
+    json_err_test(&schema, "oneOf constraints are not supported");
+}
+
+#[test]
+fn oneof_ref_aliases_and_recursion() {
+    let mut schema = json!({
+        "$schema": DRAFT7,
+        "definitions": {
+            "a": {"type":"object", "required":["tag"], "properties":{"tag":{"const":"a"}}},
+            "b": {"type":"object", "required":["tag"], "properties":{"tag":{"const":"b"}}},
+            "alias": {"$ref":"#/definitions/a"}
+        },
+        "oneOf": [
+            {"$ref": "#/definitions/alias", "type": "object"},
+            {"$ref": "#/definitions/b", "type": "object"}
+        ]
+    });
+    json_schema_check(&schema, &json!({"tag":"a"}), true);
+    json_schema_check(&schema, &json!({"tag":"b"}), true);
+    json_schema_check(&schema, &json!({"tag":"c"}), false);
+    schema["definitions"]["a"] = json!({"$ref": "#/definitions/alias"});
+    json_err_test(&schema, "oneOf constraints are not supported");
+}
+
+#[test]
 fn ref_ignores_unsupported_sibling_in_draft7() {
     let schema = json!({
         "$schema": "http://json-schema.org/draft-07/schema#",

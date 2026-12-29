@@ -117,6 +117,33 @@ impl Context<'_> {
         self.shared.borrow().defs.get(uri).cloned()
     }
 
+    pub fn one_of_is_disjoint(&self, options: &[Schema]) -> bool {
+        let mut shared = self.shared.borrow_mut();
+        let SharedContext {
+            defs,
+            pattern_cache,
+            ..
+        } = &mut *shared;
+        // Inspect targets once per branch without cloning or inlining them.
+        // A cycle or an unfinished definition stays a Ref, so the check fails closed.
+        let branches: Vec<_> = options
+            .iter()
+            .map(|mut branch| {
+                for _ in 0..self.options.max_stack_level {
+                    let Schema::Ref(uri) = branch else { break };
+                    let Some(target) = defs.get(uri) else { break };
+                    branch = target;
+                }
+                branch
+            })
+            .collect();
+        branches.iter().enumerate().all(|(i, x)| {
+            branches[i + 1..]
+                .iter()
+                .all(|y| x.is_verifiably_disjoint_from(y, pattern_cache))
+        })
+    }
+
     pub fn mark_seen(&self, uri: &str) {
         self.shared.borrow_mut().seen.insert(uri.to_string());
     }

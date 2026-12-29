@@ -8,7 +8,7 @@ use std::mem;
 use super::context::{Context, Draft, PreContext, ResourceRef};
 use super::formats::lookup_format;
 use super::numeric::Decimal;
-use super::shared_context::BuiltSchema;
+use super::shared_context::{BuiltSchema, PatternPropertyCache};
 
 const TYPES: [&str; 6] = ["null", "boolean", "number", "string", "array", "object"];
 
@@ -252,12 +252,7 @@ impl Schema {
                     // Unwrap singleton
                     return valid.swap_remove(0);
                 }
-                if valid.iter().enumerate().all(|(i, x)| {
-                    valid
-                        .iter()
-                        .skip(i + 1) // "upper diagonal"
-                        .all(|y| x.is_verifiably_disjoint_from(y, ctx))
-                }) {
+                if ctx.one_of_is_disjoint(&valid) {
                     Schema::AnyOf(valid)
                 } else {
                     Schema::OneOf(valid)
@@ -419,29 +414,27 @@ impl Schema {
         Ok(merged.normalize(ctx))
     }
 
-    fn is_verifiably_disjoint_from(&self, other: &Schema, ctx: &Context) -> bool {
+    pub(super) fn is_verifiably_disjoint_from(
+        &self,
+        other: &Schema,
+        patterns: &mut PatternPropertyCache,
+    ) -> bool {
         match (self, other) {
             (Schema::Unsatisfiable(_), _) => true,
             (_, Schema::Unsatisfiable(_)) => true,
             (Schema::Any, _) => false,
             (_, Schema::Any) => false,
-            (Schema::Ref(_), _) => false, // TODO: could resolve
-            (_, Schema::Ref(_)) => false, // TODO: could resolve
+            // A nested or recursive reference does not establish disjointness.
+            (Schema::Ref(_), _) | (_, Schema::Ref(_)) => false,
             (Schema::Boolean(value1), Schema::Boolean(value2)) => {
                 value1.is_some() && value2.is_some() && value1 != value2
             }
-            (Schema::AnyOf(options), _) => options
+            (Schema::AnyOf(options) | Schema::OneOf(options), _) => options
                 .iter()
-                .all(|opt| opt.is_verifiably_disjoint_from(other, ctx)),
-            (_, Schema::AnyOf(options)) => options
+                .all(|opt| opt.is_verifiably_disjoint_from(other, patterns)),
+            (_, Schema::AnyOf(options) | Schema::OneOf(options)) => options
                 .iter()
-                .all(|opt| self.is_verifiably_disjoint_from(opt, ctx)),
-            (Schema::OneOf(options), _) => options
-                .iter()
-                .all(|opt| opt.is_verifiably_disjoint_from(other, ctx)),
-            (_, Schema::OneOf(options)) => options
-                .iter()
-                .all(|opt| self.is_verifiably_disjoint_from(opt, ctx)),
+                .all(|opt| self.is_verifiably_disjoint_from(opt, patterns)),
             // TODO: could actually compile the regexes and check for overlap
             (
                 Schema::String(StringSchema {
@@ -455,9 +448,9 @@ impl Schema {
             ) => lit1 != lit2,
             (Schema::Object(o1), Schema::Object(o2)) => {
                 o1.required.union(&o2.required).any(|key| {
-                    let prop1 = ctx.property_schema(o1, key).unwrap_or(&Schema::Any);
-                    let prop2 = ctx.property_schema(o2, key).unwrap_or(&Schema::Any);
-                    prop1.is_verifiably_disjoint_from(prop2, ctx)
+                    let prop1 = patterns.property_schema(o1, key).unwrap_or(&Schema::Any);
+                    let prop2 = patterns.property_schema(o2, key).unwrap_or(&Schema::Any);
+                    prop1.is_verifiably_disjoint_from(prop2, patterns)
                 })
             }
             _ => {
