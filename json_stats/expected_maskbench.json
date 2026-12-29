@@ -2778,7 +2778,7 @@
   "Github_easy---o83161.json": {},
   "Github_easy---o83170.json": {},
   "Github_easy---o83258.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing json-schema:///#/definitions/json_react_element"
+    "validation_error": "test #0: token not accepted at ⟦{\"‧type‧\":\"‧div⟧ * ⟦\",\"⟧ * ⟦props‧\":{\"‧className‧\":\"⟧ mask: TokenSet: 123224/128256; ALL EXCEPT EOS ≺HEX[a1]≻ ≺HEX[a2]≻ ≺HEX[a3]≻ ≺HEX[a4]≻ ≺HEX[a5]≻ ≺HEX[a6]≻ ≺HEX[a7]≻ ≺HEX[a8]≻ ≺HEX[a9]≻ ≺HEX[aa]≻ ≺HEX[ab]≻ ≺HEX[ac]≻ ≺HEX[ae]≻ ≺HEX[af]≻ ≺HEX[b0]≻ ≺HEX[b1]≻ ≺HEX[b2]≻ ≺HEX[b3]≻ ≺HEX[b4]≻ ≺HEX[b5]≻ ≺HEX[b6]≻ ≺HEX[b7]≻ ≺HEX[b8]≻ ≺HEX[b9]≻ ≺HEX[ba]≻ ≺HEX[bb]≻ ≺HEX[bc]≻ ≺HEX[bd]≻ ≺HEX[be]≻ ≺HEX[bf]≻ ≺HEX[c0]≻ ≺HEX[c1]≻ ≺HEX[f5]≻ ≺HEX[f6]≻ ≺HEX[f7]≻ ≺HEX[f8]≻ ≺HEX[f9]≻ ≺HEX[fa]≻ ≺HEX[fb]≻ ≺HEX[fc]≻ ≺HEX[fd]≻ ≺HEX[fe]≻ ≺HEX[ff]≻ ⟨\\0⟩ ⟨\\u{1}⟩ ⟨\\u{2}⟩ ⟨\\u{3}⟩ ⟨\\u{4}⟩ ⟨\\u{5}⟩ ..."
   },
   "Github_easy---o83269.json": {},
   "Github_easy---o83279.json": {},
@@ -4890,9 +4890,7 @@
   "Github_medium---o10527.json": {},
   "Github_medium---o1053.json": {},
   "Github_medium---o10530.json": {},
-  "Github_medium---o10566.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing json-schema:///#/definitions/value"
-  },
+  "Github_medium---o10566.json": {},
   "Github_medium---o10617.json": {},
   "Github_medium---o10618.json": {},
   "Github_medium---o10927.json": {},
@@ -5045,7 +5043,7 @@
   "Github_medium---o17121.json": {},
   "Github_medium---o17122.json": {},
   "Github_medium---o17127.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing json-schema:///#"
+    "validation_error": "test #0: token not accepted at ⟦Import‧Paths‧\":[\"‧views‧\"],\"‧d‧flags‧\":[\"‧-‧O‧\"],\"‧l‧flags‧\":[\"‧-‧L‧-l‧pthread‧\"],\"‧dependencies‧\":{\"‧v‧ibe‧-d‧\":\"‧~‧>‧0‧.‧9‧.‧4‧\",\"‧v‧ibe‧-d‧:‧tls‧\":\"‧~‧>‧0‧.‧9‧.‧4‧\"}}‧,\"‧config‧urations⟧ * ⟦\":[{\"⟧ * ⟦name‧\":\"‧debug‧\",\"⟧ mask: TokenSet: 123226/128256; ALL EXCEPT EOS ⟨\"⟩ ≺HEX[a1]≻ ≺HEX[a2]≻ ≺HEX[a3]≻ ≺HEX[a4]≻ ≺HEX[a5]≻ ≺HEX[a6]≻ ≺HEX[a7]≻ ≺HEX[a8]≻ ≺HEX[a9]≻ ≺HEX[aa]≻ ≺HEX[ab]≻ ≺HEX[ac]≻ ≺HEX[ae]≻ ≺HEX[af]≻ ≺HEX[b0]≻ ≺HEX[b1]≻ ≺HEX[b2]≻ ≺HEX[b3]≻ ≺HEX[b4]≻ ≺HEX[b5]≻ ≺HEX[b6]≻ ≺HEX[b7]≻ ≺HEX[b8]≻ ≺HEX[b9]≻ ≺HEX[ba]≻ ≺HEX[bb]≻ ≺HEX[bc]≻ ≺HEX[bd]≻ ≺HEX[be]≻ ≺HEX[bf]≻ ≺HEX[c0]≻ ≺HEX[c1]≻ ≺HEX[f5]≻ ≺HEX[f6]≻ ≺HEX[f7]≻ ≺HEX[f8]≻ ≺HEX[f9]≻ ≺HEX[fa]≻ ≺HEX[fb]≻ ≺HEX[fc]≻ ≺HEX[fd]≻ ≺HEX[fe]≻ ≺HEX[ff]≻ ⟨\\0⟩ ⟨\\u{1}⟩ ⟨\\u{2}⟩ ⟨\\u{3}⟩ ⟨\\u{4}⟩ ..."
   },
   "Github_medium---o17131.json": {},
   "Github_medium---o17132.json": {},
@@ -5492,9 +5490,7 @@
   "Github_medium---o39097.json": {},
   "Github_medium---o39137.json": {},
   "Github_medium---o3914.json": {},
-  "Github_medium---o39146.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing json-schema:///#/definitions/maybeCircularException"
-  },
+  "Github_medium---o39146.json": {},
   "Github_medium---o39147.json": {},
   "Github_medium---o39166.json": {},
   "Github_medium---o39168.json": {
@@ -6371,7 +6367,7 @@
   "Github_medium---o64977.json": {},
   "Github_medium---o65001.json": {},
   "Github_medium---o65012.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing json-schema:///#/definitions/filters_allowed"
+    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing json-schema:///#/definitions/compare"
   },
   "Github_medium---o65022.json": {
     "json_error": "Unknown format: css-color"
@@ -6846,9 +6842,7 @@
   "Github_medium---o80824.json": {},
   "Github_medium---o80829.json": {},
   "Github_medium---o80830.json": {},
-  "Github_medium---o81108.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing json-schema:///#/definitions/function"
-  },
+  "Github_medium---o81108.json": {},
   "Github_medium---o81167.json": {},
   "Github_medium---o81186.json": {},
   "Github_medium---o81496.json": {},
@@ -8142,7 +8136,7 @@
     "validation_error": "test #0: token not accepted at ⟦{\"‧name‧\":\"‧my‧-package‧\",\"‧description‧\":\"‧This‧ is‧ a‧ sample‧ package‧.\",\"⟧ * ⟦type⟧ * ⟦\":\"‧library‧\",\"‧keywords⟧ mask: TokenSet: 102/128256; ⟨_⟩ ⟨a⟩ ⟨b⟩ ⟨c⟩ ⟨e⟩ ⟨h⟩ ⟨i⟩ ⟨k⟩ ⟨l⟩ ⟨m⟩ ⟨n⟩ ⟨p⟩ ⟨r⟩ ⟨s⟩ ⟨t⟩ ⟨v⟩ ⟨in⟩ ⟨re⟩ ⟨ar⟩ ⟨ex⟩ ⟨ab⟩ ⟨lic⟩ ⟨ver⟩ ⟨ext⟩ ⟨ke⟩ ⟨con⟩ ⟨ve⟩ ⟨pr⟩ ⟨_c⟩ ⟨li⟩ ⟨pro⟩ ⟨key⟩ ⟨read⟩ ⟨include⟩ ⟨co⟩ ⟨min⟩ ⟨arch⟩ ⟨config⟩ ⟨time⟩ ⟨pre⟩ ⟨no⟩ ⟨script⟩ ⟨sc⟩ ⟨aut⟩ ⟨inc⟩ ⟨au⟩ ⟨req⟩ ⟨_com⟩ ⟨vers⟩ ⟨author⟩ ..."
   },
   "Github_ultra---o78463.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing json-schema:///#"
+    "validation_error": "test #0: token not accepted at ⟦{\"‧name‧\":\"‧my‧-v‧endor‧/my‧-package‧\",\"‧description‧\":\"‧My‧ package‧ description‧\",\"⟧ * ⟦type⟧ * ⟦\":\"‧library‧\",\"‧version⟧ mask: TokenSet: 100/128256; ⟨_⟩ ⟨a⟩ ⟨b⟩ ⟨c⟩ ⟨e⟩ ⟨h⟩ ⟨i⟩ ⟨k⟩ ⟨l⟩ ⟨m⟩ ⟨n⟩ ⟨p⟩ ⟨r⟩ ⟨s⟩ ⟨t⟩ ⟨v⟩ ⟨in⟩ ⟨re⟩ ⟨ar⟩ ⟨ex⟩ ⟨ab⟩ ⟨lic⟩ ⟨ver⟩ ⟨ext⟩ ⟨ke⟩ ⟨con⟩ ⟨ve⟩ ⟨pr⟩ ⟨_c⟩ ⟨li⟩ ⟨pro⟩ ⟨key⟩ ⟨include⟩ ⟨co⟩ ⟨min⟩ ⟨arch⟩ ⟨config⟩ ⟨time⟩ ⟨pre⟩ ⟨no⟩ ⟨script⟩ ⟨sc⟩ ⟨aut⟩ ⟨inc⟩ ⟨au⟩ ⟨req⟩ ⟨_com⟩ ⟨vers⟩ ⟨author⟩ ⟨auth⟩ ..."
   },
   "Github_ultra---o79009.json": {
     "validation_error": "test #0: token not accepted at ⟦{\"⟧ * ⟦summary⟧ * ⟦\":{\"‧viol‧ations‧\":[⟧ forced tokens \"⟦modules⟧\" != \"⟦summary⟧\""
@@ -10563,7 +10557,7 @@
   "JsonSchemaStore---1.0.schema.json": {},
   "JsonSchemaStore---2021-07.json": {},
   "JsonSchemaStore---3.0.schema.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf"
+    "json_error": "min/maxProperties only supported when all keys listed in \"properties\" are required"
   },
   "JsonSchemaStore---BizTalkServerApplicationSchema.json": {},
   "JsonSchemaStore---KSP-AVC.schema.json": {
@@ -10825,13 +10819,13 @@
     "json_error": "Unknown format: password"
   },
   "JsonSchemaStore---dbt_project.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing json-schema:///#/$defs/test_configs"
+    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing json-schema:///#/$defs/severity"
   },
   "JsonSchemaStore---debugsettings.json": {
     "json_error": "Unimplemented keys: [\"not\"]"
   },
   "JsonSchemaStore---dein.json": {
-    "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf\n  while processing https://json.schemastore.org/dein.json#/definitions/Plugin"
+    "json_error": "lookarounds not supported yet; WordUnicode in regex /^https?:\\/\\/(www\\.)?[-a-zA-Z0-9@:%._\\+~#=]{1,256}\\.[a-zA-Z0-9()]{1,6}\\b([-a-zA-Z0-9()@:%_\\+.~#?&\\/\\/=]*)$/\n  while processing https://json.schemastore.org/dein.json#/definitions/Plugin"
   },
   "JsonSchemaStore---dependabot-2.0.json": {},
   "JsonSchemaStore---dependabot.json": {},
