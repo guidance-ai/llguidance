@@ -10,23 +10,15 @@ const DEFAULT_ROOT_URI: &str = "json-schema:///";
 
 pub use referencing::{Draft, ResourceRef};
 
-fn draft_for(default: Draft, value: &Value) -> Result<Draft> {
-    match default.detect(value) {
-        Draft::Unknown => bail!(
-            "Unknown specification: {}",
-            value["$schema"].as_str().unwrap_or_default()
-        ),
-        draft => Ok(draft),
-    }
-}
-
 pub struct PreContext {
     registry: Registry<'static>,
     draft: Draft,
     pub base_uri: String,
 }
 
+#[derive(Clone)]
 pub struct Context<'a> {
+    pub(super) pre_context: &'a PreContext,
     resolver: Resolver<'a>,
     pub draft: Draft,
     pub shared: Rc<RefCell<SharedContext>>,
@@ -35,7 +27,7 @@ pub struct Context<'a> {
 
 impl PreContext {
     pub fn new(contents: Value, retriever: Option<RetrieveWrapper>) -> Result<Self> {
-        let draft = draft_for(DEFAULT_DRAFT, &contents)?;
+        let draft = Context::draft_for(DEFAULT_DRAFT, &contents)?;
         let base_uri = draft
             .create_resource_ref(&contents)
             .id()
@@ -59,11 +51,22 @@ impl PreContext {
 }
 
 impl<'a> Context<'a> {
+    pub(super) fn draft_for(default: Draft, value: &Value) -> Result<Draft> {
+        match default.detect(value) {
+            Draft::Unknown => bail!(
+                "Unknown specification: {}",
+                value["$schema"].as_str().unwrap_or_default()
+            ),
+            draft => Ok(draft),
+        }
+    }
+
     pub fn new(pre_context: &'a PreContext) -> Result<Self> {
         let resolver = pre_context
             .registry
             .resolver(uri::from_str(&pre_context.base_uri)?);
         let ctx = Context {
+            pre_context,
             resolver,
             draft: pre_context.draft,
             shared: Rc::new(RefCell::new(SharedContext::new())),
@@ -73,18 +76,17 @@ impl<'a> Context<'a> {
         Ok(ctx)
     }
 
-    pub fn in_subresource(&'a self, resource: ResourceRef) -> Result<Context<'a>> {
+    pub fn in_subresource(&self, resource: ResourceRef) -> Result<Context<'a>> {
         let resolver = self.resolver.in_subresource(resource)?;
         Ok(Context {
             resolver,
             draft: resource.draft(),
-            shared: Rc::clone(&self.shared),
-            options: self.options.clone(),
+            ..self.clone()
         })
     }
 
     pub fn as_resource_ref<'r>(&'a self, contents: &'r Value) -> Result<ResourceRef<'r>> {
-        Ok(draft_for(self.draft, contents)?.create_resource_ref(contents))
+        Ok(Context::draft_for(self.draft, contents)?.create_resource_ref(contents))
     }
 
     pub fn normalize_ref(&self, reference: &str) -> Result<String> {
@@ -96,10 +98,39 @@ impl<'a> Context<'a> {
             .to_owned())
     }
 
+    pub(super) fn index_resource(&self, reference: &str) -> Option<(Self, &'a Value)> {
+        let (contents, resolver, draft) = self.resolver.lookup(reference).ok()?.into_inner();
+        Some((
+            Self {
+                resolver,
+                draft,
+                ..self.clone()
+            },
+            contents,
+        ))
+    }
+
     pub fn lookup_resource(&'a self, reference: &str) -> Result<ResourceRef<'a>> {
         // A fragment can inherit a different draft from its enclosing resource.
         let (contents, _, draft) = self.resolver.lookup(reference)?.into_inner();
-        Ok(draft_for(draft, contents)?.create_resource_ref(contents))
+        let resolved = Self::draft_for(draft, contents)?.create_resource_ref(contents);
+        let Some((document, fragment)) = reference.split_once('#') else {
+            return Ok(resolved);
+        };
+        let Some(pointer) =
+            uri::EncodedString::new(fragment).and_then(|s| s.decode().to_string().ok())
+        else {
+            return Ok(resolved);
+        };
+        if !pointer.starts_with('/') || !pointer[1..].contains('/') {
+            return Ok(resolved);
+        }
+        let (root, _, root_draft) = self.resolver.lookup(document)?.into_inner();
+        self.pointer_resource(
+            root_draft.create_resource_ref(root),
+            &pointer,
+            Some(resolved),
+        )
     }
 }
 

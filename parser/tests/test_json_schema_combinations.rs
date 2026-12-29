@@ -106,6 +106,90 @@ fn local_ref_ignores_drafts_in_data(#[case] key: &str, #[case] data_draft: &str)
 }
 
 #[rstest]
+#[case::modern_extension(DRAFT7, DRAFT2020)]
+#[case::legacy_extension(DRAFT2020, DRAFT7)]
+fn local_ref_in_extension_schema(#[case] root: &str, #[case] extension: &str) {
+    let schema = json!({
+        "$schema": root,
+        "definitions": {"string": {"type": "string"}},
+        "x-extra": {
+            "$schema": extension,
+            "definitions": {"bounded": {"$ref": "#/definitions/string", "maxLength": 1}},
+            "$ref": "#/x-extra/definitions/bounded"
+        },
+        "$ref": "#/x-extra"
+    });
+    json_schema_check(&schema, &json!("a"), true);
+    json_schema_check(&schema, &json!("ab"), extension == DRAFT7);
+    json_schema_check(&schema, &json!(42), false);
+}
+
+#[test]
+fn local_ref_to_extension_child_first() {
+    let mut schema = json!({
+        "$schema": DRAFT7,
+        "definitions": {"string": {"type": "string"}},
+        "x/a": {
+            "$schema": DRAFT2020,
+            "$defs": {"bounded": {"$ref": "#/definitions/string", "maxLength": 1}},
+            "$ref": "#/x~1a/$defs/bounded"
+        },
+        "type": "object",
+        "properties": {
+            "child": {"$ref": "#/x~1a/$defs/bounded"},
+            "parent": {"$ref": "#/x~1a"}
+        }
+    });
+    json_schema_check(&schema, &json!({"child":"a", "parent":"a"}), true);
+    json_schema_check(&schema, &json!({"child":"ab"}), false);
+    json_schema_check(&schema, &json!({"parent":"ab"}), false);
+    schema["properties"]
+        .as_object_mut()
+        .unwrap()
+        .remove("parent");
+    schema["default"] = json!({"$ref": "#/x~1a"});
+    json_schema_check(&schema, &json!({"child":"ab"}), true);
+}
+
+#[cfg(feature = "referencing")]
+#[test]
+fn local_ref_in_explicit_resource_by_uri() {
+    let schema = json!({
+        "$id": "https://example.com/root",
+        "$schema": DRAFT7,
+        "definitions": {"string": {"type":"string"}},
+        "x-extra": {
+            "$schema": DRAFT2020,
+            "definitions": {"a b": {"$ref":"#/definitions/string","maxLength":1}},
+            "$ref": "#/x-extra/definitions/a%20b"
+        },
+        "allOf": [{"$ref": "https://example.com/root#/x-extra"}]
+    });
+    json_schema_check(&schema, &json!("a"), true);
+    json_schema_check(&schema, &json!("ab"), false);
+}
+
+#[cfg(feature = "referencing")]
+#[test]
+fn local_ref_entering_another_resource() {
+    let schema = json!({
+        "$schema": DRAFT7,
+        "definitions": {"resource": {
+            "$id": "https://example.com/resource",
+            "definitions": {"string": {"type": "string"}},
+            "x-extra": {
+                "$schema": DRAFT2020,
+                "definitions": {"bounded": {"$ref": "https://example.com/resource#/definitions/string", "maxLength": 1}},
+                "$ref": "https://example.com/resource#/x-extra/definitions/bounded"
+            }
+        }},
+        "allOf": [{"$ref": "https://example.com/resource#/x-extra"}]
+    });
+    json_schema_check(&schema, &json!("a"), true);
+    json_schema_check(&schema, &json!("ab"), false);
+}
+
+#[rstest]
 #[case::any_of("anyOf", "#/definitions/never")]
 #[case::one_of_alias("oneOf", "#/definitions/alias")]
 fn ref_to_unsatisfiable_branch(#[case] key: &str, #[case] target: &str) {
