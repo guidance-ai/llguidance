@@ -13,6 +13,42 @@ fn draft_for(default: Draft, value: &Value) -> Result<Draft> {
     default.detect(value)
 }
 
+// Only subschemas can change the inherited draft. A field named "$schema"
+// in instance data (e.g. a default) or a property map is just a field.
+enum PointerLocation {
+    Schema,
+    SchemaCollection,
+    Data,
+}
+
+impl PointerLocation {
+    fn descend(self, draft: Draft, key: &str, value: &Value) -> Self {
+        use PointerLocation::*;
+        match self {
+            Data => Data,
+            SchemaCollection => Schema,
+            Schema => match key {
+                "allOf" | "anyOf" | "oneOf" | "definitions" | "properties"
+                | "patternProperties" => SchemaCollection,
+                "dependencies" if draft < Draft::Draft202012 => SchemaCollection,
+                "items" if draft < Draft::Draft202012 && value.is_array() => SchemaCollection,
+                "$defs" | "dependentSchemas" if draft >= Draft::Draft201909 => SchemaCollection,
+                "prefixItems" if draft >= Draft::Draft202012 => SchemaCollection,
+                "items" | "additionalProperties" | "not" => Schema,
+                "additionalItems" if draft < Draft::Draft202012 => Schema,
+                "contains" | "propertyNames" if draft >= Draft::Draft6 => Schema,
+                "if" | "then" | "else" if draft >= Draft::Draft7 => Schema,
+                "contentSchema" | "unevaluatedItems" | "unevaluatedProperties"
+                    if draft >= Draft::Draft201909 =>
+                {
+                    Schema
+                }
+                _ => Data,
+            },
+        }
+    }
+}
+
 pub struct PreContext {
     draft: Draft,
     root_doc: Arc<Value>,
@@ -83,7 +119,9 @@ impl<'a> Context<'a> {
                 reference
             ));
         }
-        for segment in reference[2..].split('/') {
+        let mut location = PointerLocation::Schema;
+        let mut segments = reference[2..].split('/').peekable();
+        while let Some(segment) = segments.next() {
             if content.is_array() {
                 let index = segment.parse::<usize>()?;
                 content = content
@@ -98,7 +136,11 @@ impl<'a> Context<'a> {
                     reference
                 ));
             }
-            draft = draft_for(draft, content)?;
+            location = location.descend(draft, segment, content);
+            // The target itself is a schema even when reached via an extension.
+            if matches!(location, PointerLocation::Schema) || segments.peek().is_none() {
+                draft = draft_for(draft, content)?;
+            }
         }
 
         Ok(draft.create_resource_ref(content))

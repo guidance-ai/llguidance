@@ -67,6 +67,9 @@ fn local_ref_siblings_by_target_draft(#[case] source: &str, #[case] target: &str
             "root": {"$ref": "#/definitions/string", "maxLength": 1},
             "back": {"$schema": target, "$ref": "#/definitions/root"},
             "direct": {"$schema": target, "$ref": "#/definitions/string", "maxLength": 1},
+            "array": {"allOf": [{"$schema": target, "additionalProperties": {
+                "$ref": "#/definitions/string", "maxLength": 1
+            }}]},
             "nested": {"$schema": target, "properties": {
                 "entry": {"$ref": "#/definitions/string", "maxLength": 1}
             }}
@@ -75,12 +78,31 @@ fn local_ref_siblings_by_target_draft(#[case] source: &str, #[case] target: &str
     for (path, draft) in [
         ("direct", target),
         ("nested/properties/entry", target),
+        ("array/allOf/0/additionalProperties", target),
         ("back", source),
     ] {
         schema["allOf"] = json!([{"$ref": format!("#/definitions/{path}")}]);
         json_schema_check(&schema, &json!("a"), true);
         json_schema_check(&schema, &json!("ab"), draft == DRAFT7);
     }
+}
+
+#[rstest]
+#[case::annotation("default", "https://example.com/data")]
+#[case::extension("x-extra", DRAFT7)]
+fn local_ref_ignores_drafts_in_data(#[case] key: &str, #[case] data_draft: &str) {
+    let mut schema = json!({
+        "$schema": DRAFT2020,
+        "$defs": {"string": {"type":"string"}},
+        key: {"$schema": data_draft, "properties": {
+            "target": {"$ref": "#/$defs/string", "maxLength": 1}
+        }},
+        "$ref": format!("#/{key}/properties/target")
+    });
+    json_schema_check(&schema, &json!("a"), true);
+    json_schema_check(&schema, &json!("ab"), false);
+    schema[key]["properties"]["target"]["$schema"] = json!(DRAFT7);
+    json_schema_check(&schema, &json!("ab"), true);
 }
 
 #[test]
