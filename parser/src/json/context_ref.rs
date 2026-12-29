@@ -97,8 +97,9 @@ impl<'a> Context<'a> {
     }
 
     pub fn lookup_resource(&'a self, reference: &str) -> Result<ResourceRef<'a>> {
-        let resolved = self.resolver.lookup(reference)?;
-        self.as_resource_ref(resolved.contents())
+        // A fragment can inherit a different draft from its enclosing resource.
+        let (contents, _, draft) = self.resolver.lookup(reference)?.into_inner();
+        Ok(draft_for(draft, contents)?.create_resource_ref(contents))
     }
 }
 

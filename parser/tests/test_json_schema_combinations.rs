@@ -24,6 +24,35 @@ fn ref_siblings_by_draft(#[case] draft: &str, #[case] ignore_siblings: bool) {
     json_schema_check(&schema, &json!(4), ignore_siblings);
 }
 
+#[cfg(feature = "referencing")]
+#[rstest]
+#[case::legacy_to_modern(true)]
+#[case::modern_to_legacy(false)]
+fn ref_siblings_in_another_draft(#[case] modern_target: bool) {
+    let legacy = ("http://json-schema.org/draft-07/schema#", "definitions");
+    let modern = ("https://json-schema.org/draft/2020-12/schema", "$defs");
+    let ((source, defs), (target, inner)) = if modern_target {
+        (legacy, modern)
+    } else {
+        (modern, legacy)
+    };
+    let schema = json!({
+        "$schema": source,
+        defs: {"resource": {
+            "$id": "https://example.com/other",
+            "$schema": target,
+            inner: {
+                "string": {"type": "string"},
+                "entry": {"$ref": format!("https://example.com/other#/{inner}/string"), "maxLength": 1}
+            }
+        }},
+        "allOf": [{"$ref": format!("https://example.com/other#/{inner}/entry")}]
+    });
+    json_schema_check(&schema, &json!("a"), true);
+    json_schema_check(&schema, &json!("ab"), !modern_target);
+    json_schema_check(&schema, &json!(42), false);
+}
+
 #[test]
 fn ref_ignores_unsupported_sibling_in_draft7() {
     let schema = json!({
