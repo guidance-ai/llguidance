@@ -221,6 +221,44 @@ fn ref_alias_cycle_in_discarded_branch() {
 }
 
 #[test]
+fn ref_to_impossible_target_inside_recursive_object() {
+    let mut schema = json!({
+        "$schema":DRAFT7,
+        "definitions":{
+            "A":{"allOf":[{"$ref":"#/definitions/B"},false]},
+            "B":{
+                "type":"object", "minProperties":1,
+                "properties":{"x":{"type":"string"}},
+                "additionalProperties":{"$ref":"#/definitions/A"}
+            }
+        },
+        "type":"object",
+        "properties":{
+            "bad":{"$ref":"#/definitions/A","type":"string"},
+            "good":{"$ref":"#/definitions/B","type":"object",
+                    "properties":{"x":true},"additionalProperties":false}
+        }
+    });
+    // B is built before A is known to be impossible. Its reference still
+    // has to close the object, even when it is nested in another constraint.
+    let closed = |schema: &Value| {
+        json_schema_check(schema, &json!({"good":{"x":"a"}}), true);
+        json_schema_check(schema, &json!({"good":{}}), false);
+        json_schema_check(schema, &json!({"good":{"y":"a"}}), false);
+    };
+    closed(&schema);
+    schema["definitions"]["B"]["additionalProperties"] = json!({"anyOf":[
+        {"$ref":"#/definitions/A"}, {"type":"string","minLength":2,"maxLength":1}
+    ]});
+    closed(&schema);
+    schema["definitions"]["B"]["patternProperties"] = json!({"^y":{"$ref":"#/definitions/A"}});
+    closed(&schema);
+    // A supported sibling must not override the target's open object.
+    schema["definitions"]["B"]["additionalProperties"] = json!({"type":"string"});
+    json_err_test(&schema, "min/maxProperties only supported");
+}
+
+#[test]
 fn ref_impossible_aliases_do_not_duplicate_the_grammar() {
     use llguidance::{api::ParserLimits, GrammarBuilder, JsonCompileOptions};
 

@@ -490,17 +490,16 @@ impl Compiler {
         let min_properties = obj.min_properties.saturating_sub(num_required);
         let max_properties = obj.max_properties.map(|v| v.saturating_sub(num_required));
 
+        // A recursive object can still hold a reference to an impossible
+        // target. Compile extra fields before deciding whether it is closed,
+        // so their targets are queued even if the support check fails.
+        let pattern_options =
+            self.object_patterns(obj, &taken_names, &unquoted_taken_names, colon)?;
+
         if num_optional > 0 && (min_properties > 0 || max_properties.is_some()) {
             // special case for min/maxProperties == 1
             // this is sometimes used to indicate that at least one property is required
-            if min_properties <= 1
-                && max_properties.unwrap_or(1) == 1
-                && obj.pattern_properties.is_empty()
-                && obj
-                    .additional_properties
-                    .as_ref()
-                    .map(|s| s.is_unsat())
-                    .unwrap_or(false)
+            if min_properties <= 1 && max_properties.unwrap_or(1) == 1 && pattern_options.is_empty()
             {
                 let mut options: Vec<Vec<(NodeRef, bool)>> = vec![];
                 if max_properties == Some(1) {
@@ -560,6 +559,34 @@ impl Compiler {
             } else {
                 bail!(msg);
             }
+        }
+
+        if !pattern_options.is_empty() && max_properties != Some(0) {
+            let pattern = self.builder.select(&pattern_options);
+            let required = min_properties > 0;
+            let seq = self.bounded_sequence(pattern, min_properties, max_properties)?;
+            items.push((seq, required));
+        } else if min_properties > 0 {
+            return Err(anyhow!(UnsatisfiableSchemaError {
+                message: format!(
+                    "minProperties ({min_properties}) is greater than number of properties ({num_required})"
+                ),
+            }));
+        }
+
+        self.object_fields(&items)
+    }
+
+    fn object_patterns(
+        &mut self,
+        obj: &ObjectSchema,
+        taken_names: &[String],
+        unquoted_taken_names: &[String],
+        colon: NodeRef,
+    ) -> Result<Vec<NodeRef>> {
+        if obj.pattern_properties.is_empty() && obj.additional_properties.schema_ref().is_unsat() {
+            self.builder.check_limits()?;
+            return Ok(vec![]);
         }
 
         let mut taken_name_ids = taken_names
@@ -627,20 +654,7 @@ impl Compiler {
             }
         }
 
-        if !pattern_options.is_empty() && max_properties != Some(0) {
-            let pattern = self.builder.select(&pattern_options);
-            let required = min_properties > 0;
-            let seq = self.bounded_sequence(pattern, min_properties, max_properties)?;
-            items.push((seq, required));
-        } else if min_properties > 0 {
-            return Err(anyhow!(UnsatisfiableSchemaError {
-                message: format!(
-                    "minProperties ({min_properties}) is greater than number of properties ({num_required})"
-                ),
-            }));
-        }
-
-        self.object_fields(&items)
+        Ok(pattern_options)
     }
 
     fn object_fields(&mut self, items: &[(NodeRef, bool)]) -> Result<NodeRef> {
