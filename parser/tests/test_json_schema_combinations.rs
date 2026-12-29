@@ -177,6 +177,50 @@ fn ref_impossible_property_with_min_properties() {
 }
 
 #[test]
+fn ref_alias_after_recursive_target_is_known() {
+    let mut schema = json!({
+        "$schema": DRAFT7,
+        "definitions": {
+            "A": {"allOf":[{"$ref":"#/definitions/B"},false]},
+            "B": {"$ref":"#/definitions/A"}
+        },
+        "type":"object", "minProperties":1,
+        "properties":{
+            "bad":{"$ref":"#/definitions/A", "type":"string"},
+            "x":{"type":"string"}
+        },
+        "additionalProperties":{"$ref":"#/definitions/B", "type":"string"}
+    });
+    // B was compiled before A became impossible. Its later use must
+    // still close the object for the minProperties check.
+    json_schema_check(&schema, &json!({"x":"a"}), true);
+    json_schema_check(&schema, &json!({}), false);
+    json_schema_check(&schema, &json!({"y":"a"}), false);
+
+    // The target can also be a productive recursive definition.
+    schema["definitions"]["A"] = json!({"type":"object","properties":{
+        "next":{"$ref":"#/definitions/B"}
+    }});
+    schema["minProperties"] = json!(0);
+    json_schema_check(&schema, &json!({"y":{"next":{}}}), true);
+    json_schema_check(&schema, &json!({"y":{"next":"a"}}), false);
+}
+
+#[test]
+fn ref_alias_cycle_in_discarded_branch() {
+    let schema = json!({
+        "$schema": DRAFT7,
+        "definitions":{
+            "A":{"$ref":"#/definitions/B"},
+            "B":{"$ref":"#/definitions/A"}
+        },
+        "anyOf":[{"allOf":[{"$ref":"#/definitions/A"}, false]}, {"type":"boolean"}]
+    });
+    json_schema_check(&schema, &json!(true), true);
+    json_schema_check(&schema, &json!(0), false);
+}
+
+#[test]
 fn ref_impossible_aliases_do_not_duplicate_the_grammar() {
     use llguidance::{api::ParserLimits, GrammarBuilder, JsonCompileOptions};
 

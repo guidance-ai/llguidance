@@ -117,13 +117,19 @@ impl Context<'_> {
         self.shared.borrow().defs.get(uri).cloned()
     }
 
-    pub fn ref_schema(&self, uri: String) -> Schema {
-        // Propagate impossible branches at the use site. Reuse an alias's
-        // target URI so that the compiler needn't retry once per alias.
-        match self.shared.borrow().defs.get(&uri) {
-            Some(schema @ (Schema::Unsatisfiable(_) | Schema::Ref(_))) => schema.clone(),
-            _ => Schema::Ref(uri),
+    pub fn ref_schema(&self, mut uri: String) -> Schema {
+        // A recursive alias can predate the discovery that its target is
+        // impossible. Follow completed aliases, leaving cycles as references.
+        let shared = self.shared.borrow();
+        let mut seen = HashSet::default();
+        while let Some(schema) = shared.defs.get(&uri) {
+            match schema {
+                Schema::Unsatisfiable(_) => return schema.clone(),
+                Schema::Ref(next) if seen.insert(next) => uri.clone_from(next),
+                _ => break,
+            }
         }
+        Schema::Ref(uri)
     }
 
     pub fn one_of_is_disjoint(&self, options: &[Schema]) -> bool {
