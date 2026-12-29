@@ -6,6 +6,36 @@ use serde_json::{json, Value};
 
 use llg_test_utils::{json_err_test, json_schema_check, NumericBounds};
 
+#[rstest]
+#[case::draft4("http://json-schema.org/draft-04/schema#", true)]
+#[case::draft6("http://json-schema.org/draft-06/schema#", true)]
+#[case::draft7("http://json-schema.org/draft-07/schema#", true)]
+#[case::draft2019("https://json-schema.org/draft/2019-09/schema", false)]
+#[case::draft2020("https://json-schema.org/draft/2020-12/schema", false)]
+fn ref_siblings_by_draft(#[case] draft: &str, #[case] ignore_siblings: bool) {
+    let schema = json!({
+        "$schema": draft,
+        "definitions": {"score": {"type":"integer", "minimum": 1}},
+        "allOf": [{"minimum": 2, "$ref": "#/definitions/score", "maximum": 3}]
+    });
+    json_schema_check(&schema, &json!(0), false);
+    json_schema_check(&schema, &json!(1), ignore_siblings);
+    json_schema_check(&schema, &json!(2), true);
+    json_schema_check(&schema, &json!(4), ignore_siblings);
+}
+
+#[test]
+fn ref_ignores_unsupported_sibling_in_draft7() {
+    let schema = json!({
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "definitions": {"flag": {"type":"boolean"}},
+        "$ref": "#/definitions/flag",
+        "not": true
+    });
+    json_schema_check(&schema, &json!(true), true);
+    json_schema_check(&schema, &json!(42), false);
+}
+
 lazy_static! {
     static ref SIMPLE_ANYOF: Value = json!({"anyOf": [
         {"type": "integer"},

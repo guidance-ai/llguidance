@@ -607,6 +607,14 @@ fn compile_contents_inner(ctx: &Context, contents: &Value) -> Result<Schema> {
 fn compile_contents_map(ctx: &Context, schemadict: IndexMap<&str, &Value>) -> Result<Schema> {
     ctx.increment()?;
 
+    // Before 2019-09, an object with $ref is a reference, not a schema.
+    // Ignore its siblings before checking for unsupported keywords.
+    if ctx.draft <= Draft::Draft7 {
+        if let Some(reference) = schemadict.get("$ref") {
+            return Schema::Any.apply(("$ref", reference), ctx);
+        }
+    }
+
     // We don't need to compile the schema if it's just meta and annotations
     if schemadict
         .keys()
