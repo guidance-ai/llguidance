@@ -10,7 +10,7 @@ use super::{
 pub struct SharedContext {
     defs: HashMap<String, Schema>,
     seen: HashSet<String>,
-    pub(super) explicit_targets: std::cell::OnceCell<HashSet<*const serde_json::Value>>,
+    pub(super) explicit_targets: std::cell::OnceCell<Option<super::pointer::Targets>>,
     n_compiled: usize,
     pending_warnings: Vec<String>,
     pattern_cache: PatternPropertyCache,

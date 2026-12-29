@@ -590,8 +590,8 @@ pub fn build_schema(contents: Value, options: &JsonCompileOptions) -> Result<Bui
 
     ctx.options.lenient = options.lenient;
 
-    let root_resource = ctx.lookup_resource(&pre_ctx.base_uri)?;
-    let schema = compile_resource(&ctx, root_resource)?;
+    let (ctx, root) = ctx.resolve_resource(&pre_ctx.base_uri, None)?;
+    let schema = compile_contents(&ctx, root)?;
     Ok(ctx.into_result(schema))
 }
 
@@ -766,8 +766,10 @@ fn compile_contents_simple(ctx: &Context, schemadict: HashMap<&str, &Value>) -> 
 fn define_ref(ctx: &Context, ref_uri: &str) -> Result<()> {
     if !ctx.been_seen(ref_uri) {
         ctx.mark_seen(ref_uri);
-        let resource = ctx.lookup_resource(ref_uri)?;
-        let resolved_schema = compile_resource(ctx, resource)?;
+        // Local fragments inside a referenced document are relative to the
+        // target's resource, not the referring document.
+        let (target, contents) = ctx.resolve_resource(ref_uri, None)?;
+        let resolved_schema = compile_contents(&target, contents)?;
         ctx.insert_ref(ref_uri, resolved_schema);
     }
     Ok(())

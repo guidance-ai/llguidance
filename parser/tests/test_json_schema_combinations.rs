@@ -125,6 +125,107 @@ fn local_ref_in_extension_schema(#[case] root: &str, #[case] extension: &str) {
 }
 
 #[test]
+fn local_ref_through_extension_definition() {
+    let schema = json!({
+        "$schema": DRAFT7,
+        "definitions": {"s": {"type": "string"}},
+        "$ref": "#/x-extra",
+        "x-extra": {
+            "$schema": DRAFT2020,
+            "$ref": "#/x-extra/definitions/entry",
+            "definitions": {"entry": {
+                "$ref": "#/definitions/s", "allOf": [{"$ref": "#/y-extra"}]
+            }}
+        },
+        "y-extra": {
+            "$schema": DRAFT2020,
+            "$ref": "#/y-extra/definitions/bounded",
+            "definitions": {"bounded": {"$ref": "#/definitions/s", "maxLength": 1}}
+        }
+    });
+    json_schema_check(&schema, &json!("a"), true);
+    json_schema_check(&schema, &json!("ab"), false);
+}
+
+#[rstest]
+#[case::legacy(DRAFT2020, DRAFT7)]
+#[case::modern(DRAFT7, DRAFT2020)]
+fn local_ref_from_inherited_sibling(#[case] root: &str, #[case] extension: &str) {
+    // Only a modern entry follows the allOf. Otherwise y-extra is annotation
+    // data and its draft must not leak into the directly referenced child.
+    let mut schema = json!({
+        "$schema": root,
+        "definitions": {"s": {"type": "string"}},
+        "type": "object",
+        "properties": {
+            "bounded": {"$ref": "#/y-extra/definitions/bounded"},
+            "parent": {"$ref": "#/x-extra"},
+            "entry": {"$ref": "#/x-extra/definitions/entry"}
+        },
+        "x-extra": {
+            "$schema": extension,
+            "definitions": {"entry": {
+                "$ref": "#/definitions/s", "allOf": [{"$ref": "#/y-extra"}]
+            }}
+        },
+        "y-extra": {
+            "$schema": extension,
+            "definitions": {"bounded": {"$ref": "#/definitions/s", "maxLength": 1}}
+        }
+    });
+    for entry_first in [false, true] {
+        if entry_first {
+            let props = schema["properties"].as_object_mut().unwrap();
+            let parent = props.remove("parent").unwrap();
+            props.insert("parent".into(), parent);
+        }
+        json_schema_check(&schema, &json!({"bounded": "a"}), true);
+        json_schema_check(&schema, &json!({"bounded": "ab"}), false);
+    }
+}
+
+#[test]
+fn local_ref_self_invalidating_draft() {
+    let mut schema = json!({
+        "$schema": DRAFT2020,
+        "definitions": {"s": {"type": "string"}},
+        "$ref": "#/x-extra/definitions/entry",
+        "x-extra": {
+            "$schema": DRAFT7,
+            "definitions": {"entry": {
+                "$ref": "#/definitions/s", "allOf": [{"$ref": "#/x-extra"}]
+            }}
+        }
+    });
+    // Following the only reference to the parent would disable that reference.
+    json_err_test(&schema, "Could not determine the drafts");
+    schema["allOf"] = json!([{"$ref": "#/x-extra"}]);
+    json_schema_check(&schema, &json!("ab"), true);
+}
+
+#[cfg(feature = "referencing")]
+#[test]
+fn local_ref_relative_to_extension_id() {
+    let mut schema = json!({
+        "$schema": DRAFT2020,
+        "$id": "https://example.com/root",
+        "$defs": {
+            "text": {"$id": "sub/value", "type": "string"},
+            "number": {"$id": "value", "type": "integer"}
+        },
+        "x-extra": {"$id": "sub/extension", "$ref": "value"},
+        "$ref": "#/x-extra"
+    });
+    json_schema_check(&schema, &json!("ab"), true);
+    json_schema_check(&schema, &json!(42), false);
+    // The registry has already entered the relative ID under $defs.
+    schema["$defs"]["registered"] = schema.as_object_mut().unwrap().remove("x-extra").unwrap();
+    schema["$ref"] = json!("#/$defs/registered");
+    json_schema_check(&schema, &json!("ab"), true);
+    json_schema_check(&schema, &json!(42), false);
+}
+
+#[test]
 fn local_ref_to_extension_child_first() {
     let mut schema = json!({
         "$schema": DRAFT7,
@@ -170,23 +271,26 @@ fn local_ref_in_explicit_resource_by_uri() {
 }
 
 #[cfg(feature = "referencing")]
-#[test]
-fn local_ref_entering_another_resource() {
+#[rstest]
+#[case::absolute("https://example.com/resource")]
+#[case::local("")]
+fn local_ref_entering_another_resource(#[case] base: &str) {
     let schema = json!({
         "$schema": DRAFT7,
-        "definitions": {"resource": {
+        "definitions": {"string": {"type": "integer"}, "resource": {
             "$id": "https://example.com/resource",
             "definitions": {"string": {"type": "string"}},
             "x-extra": {
                 "$schema": DRAFT2020,
-                "definitions": {"bounded": {"$ref": "https://example.com/resource#/definitions/string", "maxLength": 1}},
-                "$ref": "https://example.com/resource#/x-extra/definitions/bounded"
+                "definitions": {"bounded": {"$ref": format!("{base}#/definitions/string"), "maxLength": 1}},
+                "$ref": format!("{base}#/x-extra/definitions/bounded")
             }
         }},
         "allOf": [{"$ref": "https://example.com/resource#/x-extra"}]
     });
     json_schema_check(&schema, &json!("a"), true);
     json_schema_check(&schema, &json!("ab"), false);
+    json_schema_check(&schema, &json!(42), false);
 }
 
 #[rstest]

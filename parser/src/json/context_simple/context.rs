@@ -67,36 +67,32 @@ impl<'a> Context<'a> {
         Ok(reference.to_string())
     }
 
-    pub(in crate::json) fn index_resource(&self, reference: &str) -> Option<(Self, &'a Value)> {
-        let root = &self.pre_context.root_doc;
-        let target = if reference == "#/" {
-            root
-        } else {
-            root.pointer(reference.strip_prefix('#')?)?
-        };
-        Some((
-            Self {
-                draft: self.pre_context.draft,
-                ..self.clone()
-            },
-            target,
-        ))
-    }
-
-    pub fn lookup_resource(&'a self, reference: &str) -> Result<ResourceRef<'a>> {
+    pub(in crate::json) fn resolve_resource(
+        &self,
+        reference: &str,
+        known: Option<&crate::json::pointer::Targets>,
+    ) -> Result<(Self, &'a Value)> {
         // Local pointers start at the document root, not in the referring draft.
-        let content = &self.pre_context.root_doc;
-        let draft = self.pre_context.draft;
-        if reference == "#" || reference == "#/" {
-            return Ok(draft.create_resource_ref(content));
-        }
-
-        if !reference.starts_with("#/") {
+        let root = self
+            .pre_context
+            .draft
+            .create_resource_ref(&self.pre_context.root_doc);
+        let target = if reference == "#" || reference == "#/" {
+            root
+        } else if reference.starts_with("#/") {
+            self.pointer_resource(root, &reference[1..], None, known)?
+        } else {
             return Err(anyhow::anyhow!(
                 "Only absolute $ref's (#/...) are supported without 'referencing' feature; ref '{}'",
                 reference
             ));
-        }
-        self.pointer_resource(draft.create_resource_ref(content), &reference[1..], None)
+        };
+        Ok((
+            Self {
+                draft: target.draft(),
+                ..self.clone()
+            },
+            target.contents(),
+        ))
     }
 }

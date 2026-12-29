@@ -98,22 +98,40 @@ impl<'a> Context<'a> {
             .to_owned())
     }
 
-    pub(super) fn index_resource(&self, reference: &str) -> Option<(Self, &'a Value)> {
-        let (contents, resolver, draft) = self.resolver.lookup(reference).ok()?.into_inner();
-        Some((
+    pub(super) fn resolve_resource(
+        &self,
+        reference: &str,
+        known: Option<&super::pointer::Targets>,
+    ) -> Result<(Self, &'a Value)> {
+        let (contents, mut resolver, draft) = self.resolver.lookup(reference)?.into_inner();
+        let resolved = Self::draft_for(draft, contents)?.create_resource_ref(contents);
+        let target = self.fragment_resource(reference, resolved, known)?;
+        // The registry enters known resource IDs when resolving a pointer. An
+        // extension targeted as a schema can introduce an ID it did not see.
+        if target.id().is_some()
+            && !resolver
+                .lookup("#")
+                .is_ok_and(|root| std::ptr::eq(root.contents(), contents))
+        {
+            resolver = resolver.in_subresource(target)?;
+        }
+        Ok((
             Self {
                 resolver,
-                draft,
+                draft: target.draft(),
                 ..self.clone()
             },
-            contents,
+            target.contents(),
         ))
     }
 
-    pub fn lookup_resource(&'a self, reference: &str) -> Result<ResourceRef<'a>> {
+    fn fragment_resource(
+        &self,
+        reference: &str,
+        resolved: ResourceRef<'a>,
+        known: Option<&super::pointer::Targets>,
+    ) -> Result<ResourceRef<'a>> {
         // A fragment can inherit a different draft from its enclosing resource.
-        let (contents, _, draft) = self.resolver.lookup(reference)?.into_inner();
-        let resolved = Self::draft_for(draft, contents)?.create_resource_ref(contents);
         let Some((document, fragment)) = reference.split_once('#') else {
             return Ok(resolved);
         };
@@ -130,6 +148,7 @@ impl<'a> Context<'a> {
             root_draft.create_resource_ref(root),
             &pointer,
             Some(resolved),
+            known,
         )
     }
 }
