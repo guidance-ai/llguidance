@@ -141,6 +141,35 @@ fn object_false_definition(#[case] obj: &Value, #[case] expect_valid: bool) {
     json_schema_check(&schema, obj, expect_valid);
 }
 
+#[rstest]
+#[case::array_bounds(json!({"type": "array", "minItems": 2, "maxItems": 1}), json!([]))]
+#[case::required_item(json!({"type": "array", "items": false, "minItems": 1}), json!([1]))]
+#[case::string_bounds(json!({"type": "string", "minLength": 5, "maxLength": 1}), json!("a"))]
+#[case::integer_bounds(json!({"type": "integer", "minimum": 5, "maximum": 1}), json!(1))]
+#[case::required_prefix(json!({"type": "array", "prefixItems": [false], "minItems": 1}), json!([1]))]
+#[case::intersection(
+    json!({"allOf": [{"type": "number", "minimum": 5}, {"type": "number", "maximum": 1}]}),
+    json!(2.5)
+)]
+#[case::required_property(
+    json!({"type": "object", "properties": {"a": false}, "required": ["a"]}),
+    json!({"a": 1})
+)]
+fn unsatisfiable_property_inline_and_by_ref(#[case] invalid: Value, #[case] value: Value) {
+    for property in [invalid.clone(), json!({"$ref": "#/$defs/invalid"})] {
+        let mut schema = json!({
+            "type": "object",
+            "properties": {"old": property, "new": {"type": "integer"}},
+            "$defs": {"invalid": invalid},
+        });
+        json_schema_check(&schema, &json!({"new": 1}), true);
+        json_schema_check(&schema, &json!({"old": value}), false);
+
+        schema["required"] = json!(["old"]);
+        json_err_test(&schema, "required property 'old' is unsatisfiable");
+    }
+}
+
 #[test]
 fn object_required_false_definition_remains_unsatisfiable() {
     let schema = json!({

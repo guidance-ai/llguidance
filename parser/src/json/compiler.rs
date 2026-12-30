@@ -682,15 +682,6 @@ impl Compiler {
     fn gen_json_string(&mut self, opts: StringSchema) -> Result<RegexAst> {
         let min_length = opts.min_length;
         let max_length = opts.max_length;
-        if let Some(max_length) = max_length {
-            if min_length > max_length {
-                return Err(anyhow!(UnsatisfiableSchemaError {
-                    message: format!(
-                        "minLength ({min_length}) is greater than maxLength ({max_length})"
-                    ),
-                }));
-            }
-        }
         if opts.regex.is_none() && self.options.json_allow_general_unicode_escapes {
             return self.json_general_unicode_string(min_length, max_length);
         }
@@ -849,16 +840,6 @@ impl Compiler {
     fn gen_json_array(&mut self, arr: &ArraySchema) -> Result<NodeRef> {
         let mut max_items = arr.max_items;
         let min_items = arr.min_items;
-
-        if let Some(max_items) = max_items {
-            if min_items > max_items {
-                return Err(anyhow!(UnsatisfiableSchemaError {
-                    message: format!(
-                        "minItems ({min_items}) is greater than maxItems ({max_items})"
-                    ),
-                }));
-            }
-        }
 
         let additional_item_grm = match self.gen_json(arr.items.schema_ref()) {
             Ok(node) => Some(node),

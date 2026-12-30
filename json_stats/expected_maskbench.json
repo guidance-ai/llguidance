@@ -3215,9 +3215,7 @@
   "Github_hard---o10296.json": {
     "json_error": "oneOf constraints are not supported. Enable 'coerce_one_of' option to approximate oneOf with anyOf"
   },
-  "Github_hard---o10346.json": {
-    "json_error": "Unsatisfiable schema: required property 'id' is unsatisfiable\n  while processing https://github.com/codedellemc/libstorage#/definitions/instance"
-  },
+  "Github_hard---o10346.json": {},
   "Github_hard---o10347.json": {
     "json_error": "Unimplemented keys: [\"not\"]"
   },
@@ -4078,9 +4076,7 @@
   "Github_hard---o41499.json": {},
   "Github_hard---o41500.json": {},
   "Github_hard---o4178.json": {},
-  "Github_hard---o4197.json": {
-    "json_error": "Unsatisfiable schema: required property 'weblink' is unsatisfiable\n  while processing http://dtls.nl/schemas/dmp-knowledge-model/#/definitions/urlreference"
-  },
+  "Github_hard---o4197.json": {},
   "Github_hard---o42026.json": {},
   "Github_hard---o42054.json": {},
   "Github_hard---o42056.json": {},
@@ -4178,9 +4174,7 @@
   "Github_hard---o48425.json": {},
   "Github_hard---o4846.json": {},
   "Github_hard---o48493.json": {},
-  "Github_hard---o4851.json": {
-    "json_error": "Unsatisfiable schema: required property 'id' is unsatisfiable\n  while processing https://github.com/emccode/libstorage#/definitions/instance"
-  },
+  "Github_hard---o4851.json": {},
   "Github_hard---o48512.json": {},
   "Github_hard---o48515.json": {},
   "Github_hard---o48749.json": {},
