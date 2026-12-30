@@ -7,7 +7,7 @@ use std::mem;
 
 use super::context::{Context, Draft, PreContext, ResourceRef};
 use super::formats::lookup_format;
-use super::numeric::Decimal;
+use super::numeric::{check_number_bounds, Decimal};
 use super::shared_context::BuiltSchema;
 
 const TYPES: [&str; 6] = ["null", "boolean", "number", "string", "array", "object"];
@@ -321,7 +321,7 @@ impl Schema {
                 }
             }
 
-            (Schema::Number(n1), Schema::Number(n2)) => Schema::Number(NumberSchema {
+            (Schema::Number(n1), Schema::Number(n2)) => mk_number_schema(NumberSchema {
                 minimum: opt_max(n1.minimum, n2.minimum),
                 maximum: opt_min(n1.maximum, n2.maximum),
                 exclusive_minimum: opt_max(n1.exclusive_minimum, n2.exclusive_minimum),
@@ -334,7 +334,7 @@ impl Schema {
                 },
             }),
 
-            (Schema::String(s1), Schema::String(s2)) => Schema::String(StringSchema {
+            (Schema::String(s1), Schema::String(s2)) => mk_string_schema(StringSchema {
                 min_length: s1.min_length.max(s2.min_length),
                 max_length: opt_min(s1.max_length, s2.max_length),
                 regex: match (s1.regex, s2.regex) {
@@ -344,7 +344,7 @@ impl Schema {
                 },
             }),
 
-            (Schema::Array(mut a1), Schema::Array(mut a2)) => Schema::Array(ArraySchema {
+            (Schema::Array(mut a1), Schema::Array(mut a2)) => mk_array_schema(ArraySchema {
                 min_items: a1.min_items.max(a2.min_items),
                 max_items: opt_min(a1.max_items, a2.max_items),
                 prefix_items: {
@@ -403,14 +403,17 @@ impl Schema {
                 let min_properties = o1.min_properties.max(o2.min_properties);
                 let max_properties = opt_min(o1.max_properties, o2.max_properties);
 
-                mk_object_schema(ObjectSchema {
-                    properties,
-                    pattern_properties,
-                    additional_properties,
-                    required,
-                    min_properties,
-                    max_properties,
-                })
+                mk_object_schema(
+                    ctx,
+                    ObjectSchema {
+                        properties,
+                        pattern_properties,
+                        additional_properties,
+                        required,
+                        min_properties,
+                        max_properties,
+                    },
+                )?
             }
 
             //TODO: get types for error message
@@ -523,7 +526,12 @@ impl Schema {
                 let uri: String = ctx.normalize_ref(&reference)?;
                 if matches!(result, Schema::Any) {
                     define_ref(ctx, &uri)?;
-                    result = Schema::Ref(uri);
+                    // Let the surrounding schema handle an impossible target the
+                    // same way it handles an impossible schema written inline.
+                    result = match ctx.unsatisfiable_ref_reason(&uri) {
+                        Some(reason) => Schema::Unsatisfiable(reason),
+                        None => Schema::Ref(uri),
+                    };
                 } else {
                     result = intersect_ref(ctx, &uri, result, false, 0)?;
                 }
@@ -891,7 +899,7 @@ fn compile_type(ctx: &Context, tp: &str, schema: &HashMap<&str, &Value>) -> Resu
     match tp {
         "null" => Ok(Schema::Null),
         "boolean" => Ok(Schema::Boolean(None)),
-        "number" | "integer" => compile_numeric(schema, tp == "integer").map(Schema::Number),
+        "number" | "integer" => compile_numeric(schema, tp == "integer").map(mk_number_schema),
         "string" => compile_string(ctx, schema),
         "array" => compile_array(ctx, schema),
         "object" => compile_object(ctx, schema),
@@ -1012,7 +1020,7 @@ fn compile_string(ctx: &Context, schema: &HashMap<&str, &Value>) -> Result<Schem
         (Some(pat), None) => Some(pat),
         (Some(pat), Some(fmt)) => Some(RegexAst::And(vec![pat, fmt])),
     };
-    Ok(Schema::String(StringSchema {
+    Ok(mk_string_schema(StringSchema {
         min_length,
         max_length,
         regex,
@@ -1056,7 +1064,7 @@ fn compile_array(ctx: &Context, schema: &HashMap<&str, &Value>) -> Result<Schema
         None => None,
         Some(val) => Some(Box::new(compile_resource(ctx, ctx.as_resource_ref(val)?)?)),
     };
-    Ok(Schema::Array(ArraySchema {
+    Ok(mk_array_schema(ArraySchema {
         min_items,
         max_items,
         prefix_items,
@@ -1161,33 +1169,84 @@ fn compile_object(ctx: &Context, schema: &HashMap<&str, &Value>) -> Result<Schem
             .collect::<Result<IndexSet<String>>>()?,
     };
 
-    Ok(mk_object_schema(ObjectSchema {
-        properties,
-        pattern_properties,
-        additional_properties,
-        required,
-        min_properties,
-        max_properties,
-    }))
+    mk_object_schema(
+        ctx,
+        ObjectSchema {
+            properties,
+            pattern_properties,
+            additional_properties,
+            required,
+            min_properties,
+            max_properties,
+        },
+    )
 }
 
-fn mk_object_schema(obj: ObjectSchema) -> Schema {
-    if let Some(max) = obj.max_properties {
-        if obj.min_properties > max {
-            return Schema::unsat(&format!(
-                "minProperties ({}) is greater than maxProperties ({max})",
-                obj.min_properties
-            ));
-        }
-        if obj.required.len() > max {
-            return Schema::unsat(&format!(
-                "number of required properties ({}) is greater than maxProperties ({max})",
-                obj.required.len()
+// Check constraints both when constructing a schema and after intersecting it.
+// A reference must expose contradictions before the compiler queues its target.
+fn mk_number_schema(num: NumberSchema) -> Schema {
+    match check_number_bounds(&num) {
+        Ok(()) => Schema::Number(num),
+        Err(reason) => Schema::Unsatisfiable(reason),
+    }
+}
+
+fn mk_string_schema(string: StringSchema) -> Schema {
+    if let Some(max) = string.max_length {
+        if string.min_length > max {
+            return Schema::Unsatisfiable(format!(
+                "minLength ({}) is greater than maxLength ({max})",
+                string.min_length
             ));
         }
     }
+    Schema::String(string)
+}
 
-    Schema::Object(obj)
+fn mk_array_schema(arr: ArraySchema) -> Schema {
+    let min = arr.min_items;
+    if let Some(max) = arr.max_items {
+        if min > max {
+            return Schema::Unsatisfiable(format!(
+                "minItems ({min}) is greater than maxItems ({max})"
+            ));
+        }
+    }
+    if min > arr.prefix_items.len() && arr.items.schema_ref().is_unsat() {
+        return Schema::unsat("required item is unsatisfiable");
+    }
+    if let Some(i) = arr.prefix_items.iter().take(min).position(Schema::is_unsat) {
+        return Schema::Unsatisfiable(format!(
+            "prefixItems[{i}] is unsatisfiable but minItems is {min}"
+        ));
+    }
+    Schema::Array(arr)
+}
+
+fn mk_object_schema(ctx: &Context, obj: ObjectSchema) -> Result<Schema> {
+    if let Some(max) = obj.max_properties {
+        if obj.min_properties > max {
+            return Ok(Schema::Unsatisfiable(format!(
+                "minProperties ({}) is greater than maxProperties ({max})",
+                obj.min_properties
+            )));
+        }
+        if obj.required.len() > max {
+            return Ok(Schema::Unsatisfiable(format!(
+                "number of required properties ({}) is greater than maxProperties ({max})",
+                obj.required.len()
+            )));
+        }
+    }
+
+    for name in &obj.required {
+        if ctx.property_schema(&obj, name)?.is_unsat() {
+            return Ok(Schema::Unsatisfiable(format!(
+                "required property '{name}' is unsatisfiable"
+            )));
+        }
+    }
+    Ok(Schema::Object(obj))
 }
 
 fn opt_max<T: PartialOrd>(a: Option<T>, b: Option<T>) -> Option<T> {

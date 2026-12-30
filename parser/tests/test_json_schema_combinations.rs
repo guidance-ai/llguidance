@@ -14,6 +14,21 @@ lazy_static! {
 }
 
 #[rstest]
+#[case::explicit(json!({"anyOf": [{"$ref": "#/$defs/invalid"}, {"type": "integer"}]}))]
+#[case::implicit(json!({
+    "properties": {"old": {"$ref": "#/$defs/invalid"}},
+    "required": ["old"],
+}))]
+fn anyof_skips_unsatisfiable_definition(#[case] mut schema: Value) {
+    // Without an explicit type, the object constraints still allow non-objects.
+    schema["$defs"] = json!({
+        "invalid": {"type": "object", "required": ["missing"], "additionalProperties": false}
+    });
+    json_schema_check(&schema, &json!(42), true);
+    json_schema_check(&schema, &json!({"old": {}}), false);
+}
+
+#[rstest]
 fn simple_anyof(#[values(json!(42), json!(true))] sample: Value) {
     json_schema_check(&SIMPLE_ANYOF, &sample, true);
 }

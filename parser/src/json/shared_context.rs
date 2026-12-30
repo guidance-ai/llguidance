@@ -117,6 +117,13 @@ impl Context<'_> {
         self.shared.borrow().defs.get(uri).cloned()
     }
 
+    pub fn unsatisfiable_ref_reason(&self, uri: &str) -> Option<String> {
+        match self.shared.borrow().defs.get(uri) {
+            Some(Schema::Unsatisfiable(reason)) => Some(reason.clone()),
+            _ => None,
+        }
+    }
+
     pub fn mark_seen(&self, uri: &str) {
         self.shared.borrow_mut().seen.insert(uri.to_string());
     }
