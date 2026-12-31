@@ -107,6 +107,10 @@ class RepetitionNode(ASTNode):
         return self
 
     def __str__(self) -> str:
+        if self.min_times == 0 and self.max_times == 0:
+            # GBNF accepts x{0} and x{0,0} (matching the empty string), but Lark
+            # rejects a range ending at 0
+            return '""'
         inner = str(self.node)
         if not self.node.is_atomic():
             inner = f"({inner})"
