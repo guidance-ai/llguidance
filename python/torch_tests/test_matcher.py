@@ -120,6 +120,19 @@ def test_gbnf_nested_repetition(expression: str, passing: List[str], failing: Li
     check_grammar(grammar, passing, failing)
 
 
+@pytest.mark.parametrize(
+    "expression, passing, failing",
+    [
+        ('"a"{0}', [""], ["a"]),
+        ('"b" "a"{0,0} "c"', ["bc"], ["bac"]),
+        ('("a"{0})* "b"', ["b"], ["ab"]),
+    ],
+)
+def test_gbnf_zero_repetition(expression: str, passing: List[str], failing: List[str]) -> None:
+    grammar = grammar_from("gbnf", f"root ::= {expression}")
+    check_grammar(grammar, passing, failing)
+
+
 def test_json() -> None:
     grm = LLMatcher.grammar_from_json_schema({"type": "object"},
                                              {"whitespace_flexible": False})
