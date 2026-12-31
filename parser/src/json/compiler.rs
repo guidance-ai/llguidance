@@ -484,10 +484,14 @@ impl Compiler {
 
         let mut pattern_options = vec![];
         for (pattern, schema) in obj.pattern_properties.iter() {
-            let regex = self
+            let unquoted = self
                 .builder
                 .regex
-                .add_ast(self.json_quote(RegexAst::SearchRegex(regex_to_lark(pattern, "dw"))))?;
+                .add_ast(RegexAst::SearchRegex(regex_to_lark(pattern, "dw")))?;
+            let mut regex = self
+                .builder
+                .regex
+                .add_ast(self.json_quote(RegexAst::ExprRef(unquoted)))?;
             taken_name_ids.push(regex);
 
             let schema = match self.gen_json(schema) {
@@ -499,6 +503,20 @@ impl Compiler {
                     Some(_) => continue,
                 },
             };
+
+            // JsonQuote requires DEL to be escaped. A key without escapes can
+            // also be matched directly. Limit this to closed objects so the
+            // additionalProperties exclusion needn't track a second pattern.
+            if self.options.json_allow_general_unicode_escapes
+                && obj.additional_properties.schema_ref().is_unsat()
+            {
+                let builder = &mut self.builder.regex;
+                let quote = builder.literal("\"".to_string());
+                let raw = builder.concat(vec![quote, unquoted, quote]);
+                let unescaped = builder.regex(r#""[^"\\\x00-\x1F]*""#)?;
+                let matched = builder.and(vec![raw, unescaped]);
+                regex = builder.select(vec![regex, matched]);
+            }
 
             let exclude_names = unquoted_taken_names
                 .iter()
