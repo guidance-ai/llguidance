@@ -831,6 +831,27 @@ fn test_json_additional_property_keys_validate_unicode_scalars() {
     );
 }
 
+/// A literal DEL must still respect both patternProperties and declared properties.
+#[test]
+fn test_json_unescaped_del_in_pattern_properties() {
+    lark_str_test_many(
+        r#"start: %json {
+            "type": "object",
+            "properties": { "foo\u007f": false },
+            "patternProperties": { "^f": { "type": "integer" } },
+            "additionalProperties": false,
+            "x-guidance": { "json_allow_general_unicode_escapes": true }
+        }"#,
+        &[r#"{"f\u007f":1}"#, "{\"f\x7f\":1}"],
+        &[
+            "{\"foo\x7f\":1}",
+            "{\"f\x7f\":true}",
+            "{\"b\x7f\":1}",
+            "{\"f\x7f\x1f\":1}",
+        ],
+    );
+}
+
 /// Keeps Unicode and short escapes subject to the configured allowed-escape policy.
 #[test]
 fn test_json_general_unicode_escapes_respect_allowed_escapes() {
