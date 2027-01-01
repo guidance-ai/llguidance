@@ -86,10 +86,20 @@ fn num_digits(n: i64) -> usize {
 }
 
 pub(crate) fn number_regex(num: &NumberSchema) -> Result<RegexAst> {
-    if num.integer {
-        json_int(num)
+    let ast = if num.integer {
+        json_int(num)?
     } else {
-        json_number(num)
+        json_number(num)?
+    };
+    // A zero exponent preserves the range, integrality and divisibility of
+    // the mantissa. Apply it after the multipleOf intersection.
+    if !num.integer_syntax && (num.integer || num.multiple_of.is_some()) {
+        Ok(RegexAst::Concat(vec![
+            ast,
+            RegexAst::Regex(r"([eE][+-]?0+)?".to_string()),
+        ]))
+    } else {
+        Ok(ast)
     }
 }
 
@@ -1132,6 +1142,7 @@ mod test_number_bounds {
                     None
                 },
                 integer: self.integer,
+                integer_syntax: false,
                 multiple_of: self.multiple_of.clone(),
             }
         }

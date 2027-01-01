@@ -10,6 +10,8 @@ fn grammar(keyword: &str, schema: &Value) -> String {
 #[rstest]
 #[case::integer(json!({"type": "integer"}), &["0", "-7", "123456789"], &["01", "+1", "1.5", "1e3", "FINAL_REJECT:-"])]
 #[case::integer_range(json!({"type": "integer", "minimum": 1, "maximum": 7}), &["1", "7"], &["0", "8", "-1", "10"])]
+#[case::integer_zero_exponent(json!({"type": "integer", "minimum": -2, "maximum": 3}), &["-2E+00", "-0e0", "3e-0"], &["4e0", "2e-1", "1e0e0", "FINAL_REJECT:1e+"])]
+#[case::integer_multiple_zero_exponent(json!({"type": "integer", "multipleOf": 3}), &["-6E0"], &["5e0", "6e-1"])]
 #[case::full_i64_range(
     json!({"type": "integer", "minimum": i64::MIN, "maximum": i64::MAX}),
     &["-9223372036854775808", "0", "9223372036854775807"],
@@ -46,6 +48,7 @@ fn grammar(keyword: &str, schema: &Value) -> String {
 #[case::number_range(json!({"type": "number", "minimum": -17.3, "maximum": 33.721}), &["-17.3", "0", "33.7", "33.721"], &["-17.31", "33.7211", "34"])]
 #[case::number_exclusive(json!({"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1}), &["0.5", "0.999"], &["FINAL_REJECT:0", "1", "-0.5"])]
 #[case::number_multiple(json!({"type": "number", "multipleOf": 0.5}), &["0", "1.5", "-2"], &["1.25"])]
+#[case::multiple_zero_exponent(json!({"type": "number", "multipleOf": 0.5}), &["1.5e0", "-2E-00"], &["1.2e0", "1.5e-1", "1E0e0", "FINAL_REJECT:1E"])]
 fn numbers_match_like_json(
     #[case] schema: Value,
     #[case] valid: &[&str],
@@ -100,7 +103,7 @@ fn number_errors_match_json(#[case] schema: Value, #[case] error: &str) {
 }
 
 #[rstest]
-#[case::excluded(r#"%regex {"type": "integer", "minimum": 1, "maximum": 7} & ~/7/"#, &["1", "6"], &["7", "0"])]
+#[case::excluded(r#"%regex {"type": "integer", "minimum": 1, "maximum": 7} & ~/7/"#, &["1", "6", "7e0"], &["FINAL_REJECT:7", "0"])]
 #[case::concatenated(r#""(" %regex {"type": "number", "maximum": 1} ")""#, &["(0.5)", "(-3)"], &["(2)", "FINAL_REJECT:(0.5"])]
 fn numbers_are_terminals(#[case] terminal: &str, #[case] valid: &[&str], #[case] invalid: &[&str]) {
     lark_str_test_many_quiet(&format!("start: VALUE\nVALUE: {terminal}"), valid, invalid);
@@ -123,4 +126,13 @@ fn serialized_regexes_compile_again(#[case] regex: Value, #[case] valid: &[&str]
 #[case::mixed_with_substring(json!({"type": "integer", "substring_words": "a b"}), "only one field can be set on %regex")]
 fn invalid_number_regexes_are_rejected(#[case] schema: Value, #[case] error: &str) {
     lark_err_test(&grammar("%regex", &schema), error);
+}
+
+#[test]
+fn draft4_integer_excludes_exponents() {
+    let schema = json!({
+        "$schema": "http://json-schema.org/draft-04/schema#",
+        "allOf": [{"type": "integer"}, {"multipleOf": 3}]
+    });
+    lark_str_test_many_quiet(&grammar("%json", &schema), &["3"], &["3e0"]);
 }

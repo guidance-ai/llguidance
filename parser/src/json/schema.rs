@@ -101,6 +101,8 @@ pub struct NumberSchema {
     pub exclusive_minimum: Option<f64>,
     pub exclusive_maximum: Option<f64>,
     pub integer: bool,
+    // Draft 4 restricts the spelling of an explicit integer as well as its value.
+    pub integer_syntax: bool,
     pub multiple_of: Option<Decimal>,
 }
 
@@ -327,6 +329,7 @@ impl Schema {
                 exclusive_minimum: opt_max(n1.exclusive_minimum, n2.exclusive_minimum),
                 exclusive_maximum: opt_min(n1.exclusive_maximum, n2.exclusive_maximum),
                 integer: n1.integer || n2.integer,
+                integer_syntax: n1.integer_syntax || n2.integer_syntax,
                 multiple_of: match (n1.multiple_of, n2.multiple_of) {
                     (None, None) => None,
                     (None, Some(m)) | (Some(m), None) => Some(m),
@@ -830,6 +833,7 @@ fn compile_const(instance: &Value) -> Result<Schema> {
                 exclusive_minimum: None,
                 exclusive_maximum: None,
                 integer: n.is_i64(),
+                integer_syntax: false,
                 multiple_of: None,
             }))
         }
@@ -891,7 +895,11 @@ fn compile_type(ctx: &Context, tp: &str, schema: &HashMap<&str, &Value>) -> Resu
     match tp {
         "null" => Ok(Schema::Null),
         "boolean" => Ok(Schema::Boolean(None)),
-        "number" | "integer" => compile_numeric(schema, tp == "integer").map(Schema::Number),
+        "number" | "integer" => {
+            let mut number = compile_numeric(schema, tp == "integer")?;
+            number.integer_syntax = number.integer && ctx.draft == Draft::Draft4;
+            Ok(Schema::Number(number))
+        }
         "string" => compile_string(ctx, schema),
         "array" => compile_array(ctx, schema),
         "object" => compile_object(ctx, schema),
@@ -964,6 +972,7 @@ pub(crate) fn compile_numeric(
         exclusive_minimum,
         exclusive_maximum,
         integer,
+        integer_syntax: false,
         multiple_of,
     })
 }
