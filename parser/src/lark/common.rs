@@ -25,7 +25,7 @@ const COMMON_REGEX: &[(&str, &str)] = &[
         "common.SIGNED_NUMBER",
         r#"(\+|-)?(([0-9]+)|([0-9]+\.[0-9]*|\.[0-9]+)([eE](\+|-)?[0-9]+)?|[0-9]+[eE](\+|-)?[0-9]+)"#,
     ),
-    ("common.ESCAPED_STRING", r#"\"([^\"\\]|\\.)*\""#),
+    ("common.ESCAPED_STRING", r#"\"([^\"\\\n]|\\.)*\""#),
     ("common.LCASE_LETTER", r#"[a-z]"#),
     ("common.UCASE_LETTER", r#"[A-Z]"#),
     ("common.LETTER", r#"[A-Za-z]"#),
