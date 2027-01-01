@@ -189,6 +189,16 @@ impl Compiler {
         } else {
             RegexAst::NoMatch
         };
+
+        // A skipped optional key may have been the only path to a string schema.
+        if let Some(escapes) = &self.options.json_allowed_escapes {
+            for escape in escapes.chars() {
+                if !matches!(escape, '"' | '\\' | 'b' | 'f' | 'n' | 'r' | 't' | 'u') {
+                    bail!("invalid escape character in allowed_escapes: {escape}");
+                }
+            }
+        }
+
         let id = self
             .builder
             .add_grammar_with_skip(LLGuidanceOptions::default(), SkipSpec::once(skip))?;
@@ -848,8 +858,7 @@ impl Compiler {
                 match escape {
                     'u' => allow_unicode_escapes = true,
                     '\\' => short_escapes.push_str(r"\\"),
-                    '"' | 'b' | 'f' | 'n' | 'r' | 't' => short_escapes.push(escape),
-                    _ => bail!("invalid escape character in allowed_escapes: {escape}"),
+                    _ => short_escapes.push(escape),
                 }
             }
 
@@ -1302,6 +1311,9 @@ mod tests {
             for schema in [
                 json!({ "type": "string" }),
                 json!({ "type": "object" }),
+                json!({ "type": "object", "properties": { "\n": { "type": "string" } }, "additionalProperties": false }),
+                json!({ "type": "object", "properties": { "a": { "const": 1 } }, "additionalProperties": false }),
+                json!({ "type": "integer" }),
                 json!({}),
             ] {
                 let error = options
