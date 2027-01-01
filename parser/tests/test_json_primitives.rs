@@ -704,8 +704,13 @@ fn string_length_decimal_bounds(#[case] sample_value: &Value, #[case] expect_val
 fn non_integer_length_bounds(#[case] keyword: &str, #[case] value: f64) {
     let mut schema = json!({});
     schema[keyword] = json!(value);
-    json_err_test(
-        &schema,
-        &format!("Expected positive integer for '{keyword}', got {value:?}"),
-    );
+    // The optional meta-schema validator runs before our keyword parser.
+    let error = if !cfg!(feature = "jsonschema_validation") {
+        format!("Expected positive integer for '{keyword}', got {value:?}")
+    } else if value < 0.0 {
+        format!("Invalid schema: {value:?} is less than the minimum of 0")
+    } else {
+        format!(r#"Invalid schema: {value:?} is not of type "integer""#)
+    };
+    json_err_test(&schema, &error);
 }
