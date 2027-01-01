@@ -8356,7 +8356,7 @@
   "Github_ultra---o44208.json": {},
   "Github_ultra---o44225.json": {},
   "Github_ultra---o46322.json": {
-    "validation_error": "test #0: token not accepted at ⟦\":‧100‧0‧,\"‧pro‧portion‧Interest‧Allow‧ance‧H‧RT‧\":‧500‧,\"‧pro‧portion‧Div‧idend‧Allow‧ance‧\":‧200‧0‧,\"‧pro‧portion‧Pay‧P‧ensions‧Profit‧At‧ART‧\":‧300‧00‧,\"‧pro‧portion‧Income‧Tax‧On‧Pay‧P‧ensions‧Profit‧At‧ART‧\":‧600‧0⟧ * ⟦.⟧ * ⟦0‧,\"‧pro‧portion⟧ mask: TokenSet: 1548/128256; ⟨,⟩ ⟨0⟩ ⟨1⟩ ⟨2⟩ ⟨3⟩ ⟨4⟩ ⟨5⟩ ⟨6⟩ ⟨7⟩ ⟨8⟩ ⟨9⟩ ⟨}⟩ ⟨\\t⟩ ⟨\\n⟩ ⟨\\r⟩ ⟨ ⟩ ⟨  ⟩ ⟨    ⟩ ⟨        ⟩ ⟨   ⟩ ⟨\\n\\n⟩ ⟨       ⟩ ⟨\\t\\t⟩ ⟨           ⟩ ⟨\\r\\n⟩ ⟨ }⟩ ⟨                ⟩ ⟨,\\n⟩ ⟨               ⟩ ⟨00⟩ ⟨     ⟩ ⟨\\t\\t\\t\\t⟩ ⟨                   ⟩ ⟨20⟩ ⟨\\t\\t\\t⟩ ⟨10⟩ ⟨                       ⟩ ⟨201⟩ ⟨         ⟩ ⟨12⟩ ⟨ \\n⟩ ⟨19⟩ ⟨                                ⟩ ⟨11⟩ ⟨32⟩ ⟨16⟩ ⟨15⟩ ⟨\\r\\n\\r\\n⟩ ⟨25⟩ ⟨000⟩ ..."
+    "validation_error": "test #0: token not accepted at ⟦\":‧100‧0‧,\"‧pro‧portion‧Interest‧Allow‧ance‧H‧RT‧\":‧500‧,\"‧pro‧portion‧Div‧idend‧Allow‧ance‧\":‧200‧0‧,\"‧pro‧portion‧Pay‧P‧ensions‧Profit‧At‧ART‧\":‧300‧00‧,\"‧pro‧portion‧Income‧Tax‧On‧Pay‧P‧ensions‧Profit‧At‧ART‧\":‧600‧0⟧ * ⟦.⟧ * ⟦0‧,\"‧pro‧portion⟧ mask: TokenSet: 1550/128256; ⟨,⟩ ⟨0⟩ ⟨1⟩ ⟨2⟩ ⟨3⟩ ⟨4⟩ ⟨5⟩ ⟨6⟩ ⟨7⟩ ⟨8⟩ ⟨9⟩ ⟨E⟩ ⟨e⟩ ⟨}⟩ ⟨\\t⟩ ⟨\\n⟩ ⟨\\r⟩ ⟨ ⟩ ⟨  ⟩ ⟨    ⟩ ⟨        ⟩ ⟨   ⟩ ⟨\\n\\n⟩ ⟨       ⟩ ⟨\\t\\t⟩ ⟨           ⟩ ⟨\\r\\n⟩ ⟨ }⟩ ⟨                ⟩ ⟨,\\n⟩ ⟨               ⟩ ⟨00⟩ ⟨     ⟩ ⟨\\t\\t\\t\\t⟩ ⟨                   ⟩ ⟨20⟩ ⟨\\t\\t\\t⟩ ⟨10⟩ ⟨                       ⟩ ⟨201⟩ ⟨         ⟩ ⟨12⟩ ⟨ \\n⟩ ⟨19⟩ ⟨                                ⟩ ⟨11⟩ ⟨32⟩ ⟨16⟩ ⟨15⟩ ⟨\\r\\n\\r\\n⟩ ..."
   },
   "Github_ultra---o46393.json": {},
   "Github_ultra---o47109.json": {},
