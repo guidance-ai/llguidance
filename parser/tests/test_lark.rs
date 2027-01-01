@@ -813,9 +813,29 @@ fn test_json_general_unicode_escapes_in_unconstrained_values() {
     );
 }
 
-/// The value and the fallback key have the same length bounds but different alphabets.
+/// Literal DEL must not let a key bypass a declared property or a pattern.
 #[test]
-fn test_json_literal_del_with_pattern_properties() {
+fn test_json_literal_del_in_additional_properties() {
+    lark_str_test_many(
+        r#"start: %json {
+            "type": "object",
+            "properties": { "a": { "type": "integer" } },
+            "additionalProperties": { "type": "string" },
+            "x-guidance": { "json_allow_general_unicode_escapes": true }
+        }"#,
+        &["{\"a\x7f\":\"x\"}"],
+        &[r#"{"a":"x"}"#],
+    );
+    lark_str_test_many(
+        r#"start: %json {
+            "type": "object",
+            "properties": { "a\u007f": { "type": "integer" } },
+            "additionalProperties": { "type": "string" },
+            "x-guidance": { "json_allow_general_unicode_escapes": true }
+        }"#,
+        &["{\"a\x7f\":1}"],
+        &["{\"\\u0061\x7f\":\"x\"}"],
+    );
     lark_str_test_many(
         r#"start: %json {
             "type": "object",

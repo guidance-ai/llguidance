@@ -532,9 +532,12 @@ impl Compiler {
                 } else {
                     let taken = self.builder.regex.select(taken_name_ids);
                     let not_taken = self.builder.regex.not(taken);
-                    // JsonQuote excludes literal DEL. Allowing it here would let
-                    // matching keys bypass patternProperties via additionalProperties.
-                    let valid_ast = self.json_general_unicode_string(0, None, false)?;
+                    // JsonQuote excludes literal DEL in patterns. A declared "a<DEL>"
+                    // could also bypass the literal exclusion as "\u0061<DEL>".
+                    let allow_del = self.options.json_allow_general_unicode_escapes
+                        && obj.pattern_properties.is_empty()
+                        && !taken_names.iter().any(|name| name.contains('\x7f'));
+                    let valid_ast = self.json_general_unicode_string(0, None, allow_del)?;
                     let valid = self.builder.regex.add_ast(valid_ast)?;
                     let valid_and_not_taken = self.builder.regex.and(vec![valid, not_taken]);
                     self.builder.lexeme(valid_and_not_taken)
