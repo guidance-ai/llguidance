@@ -66,8 +66,8 @@ struct Compiler {
     string_cache: Option<NodeRef>,
     /// Reuse the decoded Unicode-scalar expression across all string length bounds.
     general_unicode_scalar_cache: Option<ExprRef>,
-    /// Reuse compiled Unicode-string expressions for identical decoded length bounds.
-    general_unicode_string_cache: HashMap<(usize, Option<usize>), ExprRef>,
+    /// Cache by decoded length bounds and whether literal DEL is allowed.
+    general_unicode_string_cache: HashMap<(usize, Option<usize>, bool), ExprRef>,
     item_separator_cache: Option<NodeRef>,
     key_separator_cache: Option<NodeRef>,
 }
@@ -278,7 +278,7 @@ impl Compiler {
         }
 
         let ast = if self.options.json_allow_general_unicode_escapes {
-            self.json_general_unicode_string(0, None)?
+            self.json_general_unicode_string(0, None, true)?
         } else {
             self.json_quote(RegexAst::Regex("(?s:.*)".to_string()))
         };
@@ -532,7 +532,12 @@ impl Compiler {
                 } else {
                     let taken = self.builder.regex.select(taken_name_ids);
                     let not_taken = self.builder.regex.not(taken);
-                    let valid_ast = self.json_general_unicode_string(0, None)?;
+                    // JsonQuote excludes literal DEL in patterns. A declared "a<DEL>"
+                    // could also bypass the literal exclusion as "\u0061<DEL>".
+                    let allow_del = self.options.json_allow_general_unicode_escapes
+                        && obj.pattern_properties.is_empty()
+                        && !taken_names.iter().any(|name| name.contains('\x7f'));
+                    let valid_ast = self.json_general_unicode_string(0, None, allow_del)?;
                     let valid = self.builder.regex.add_ast(valid_ast)?;
                     let valid_and_not_taken = self.builder.regex.and(vec![valid, not_taken]);
                     self.builder.lexeme(valid_and_not_taken)
@@ -692,7 +697,7 @@ impl Compiler {
             }
         }
         if opts.regex.is_none() && self.options.json_allow_general_unicode_escapes {
-            return self.json_general_unicode_string(min_length, max_length);
+            return self.json_general_unicode_string(min_length, max_length, true);
         }
         if min_length == 0 && max_length.is_none() && opts.regex.is_none() {
             return Ok(self.json_quote(RegexAst::Regex("(?s:.*)".to_string())));
@@ -787,8 +792,9 @@ impl Compiler {
         &mut self,
         min_length: usize,
         max_length: Option<usize>,
+        allow_del: bool,
     ) -> Result<RegexAst> {
-        let cache_key = (min_length, max_length);
+        let cache_key = (min_length, max_length, allow_del);
         if let Some(expr) = self.general_unicode_string_cache.get(&cache_key) {
             return Ok(RegexAst::ExprRef(*expr));
         }
@@ -825,6 +831,13 @@ impl Compiler {
             let expr = self.builder.regex.regex(&character_regex)?;
             self.general_unicode_scalar_cache = Some(expr);
             expr
+        };
+
+        let scalar = if allow_del {
+            let del = self.builder.regex.literal("\x7f".to_string());
+            self.builder.regex.select(vec![scalar, del])
+        } else {
+            scalar
         };
 
         let min = u32::try_from(min_length)
@@ -1233,10 +1246,12 @@ mod tests {
             GrammarBuilder::new(None, ParserLimits::default()),
         );
 
-        let unbounded = compiler.json_general_unicode_string(0, None).unwrap();
+        let unbounded = compiler.json_general_unicode_string(0, None, true).unwrap();
         let scalar = compiler.general_unicode_scalar_cache.unwrap();
-        let repeated = compiler.json_general_unicode_string(0, None).unwrap();
-        let bounded = compiler.json_general_unicode_string(1, Some(1)).unwrap();
+        let repeated = compiler.json_general_unicode_string(0, None, true).unwrap();
+        let bounded = compiler
+            .json_general_unicode_string(1, Some(1), true)
+            .unwrap();
 
         match (unbounded, repeated, bounded) {
             (RegexAst::ExprRef(first), RegexAst::ExprRef(second), RegexAst::ExprRef(third)) => {

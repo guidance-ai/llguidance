@@ -707,6 +707,7 @@ fn test_json_general_unicode_escapes_are_opt_in() {
             r#""\u0041""#,
             r#""\u001e""#,
             r#""\u007f""#,
+            "\"\x7f\"",
             r#""\n""#,
             r#""\"""#,
             r#""\\""#,
@@ -758,6 +759,7 @@ fn test_json_general_unicode_escapes_respect_length_limits() {
             r#""é""#,
             r#""\u00e9""#,
             r#""\u001e""#,
+            "\"\x7f\"",
             r#""😀""#,
             r#""\uD83D\uDE00""#,
             r#""\n""#,
@@ -767,6 +769,7 @@ fn test_json_general_unicode_escapes_respect_length_limits() {
             r#""\u00e9x""#,
             r#""\uD83D\uDE00x""#,
             r#""\u00e9\u001e""#,
+            "\"\x7fx\"",
         ],
     );
 
@@ -795,6 +798,7 @@ fn test_json_general_unicode_escapes_in_unconstrained_values() {
             r#"{"value":"\uD83D\uDE00"}"#,
             r#"{"\u00e9":"value"}"#,
             r#"{"\uD83D\uDE00":"value"}"#,
+            "{\"\x7f\":\"\x7f\"}",
             r#"{"nested":{"value":["\u00e9","\u001e"]}}"#,
         ],
         &[r#"{"\uD83D":"value"}"#, r#"{"value":"\uD83D"}"#],
@@ -806,6 +810,41 @@ fn test_json_general_unicode_escapes_in_unconstrained_values() {
         }"#,
         &[r#""\u00e9""#, r#"["\uD83D\uDE00"]"#],
         &[r#""\uD800""#],
+    );
+}
+
+/// Literal DEL must not let a key bypass a declared property or a pattern.
+#[test]
+fn test_json_literal_del_in_additional_properties() {
+    lark_str_test_many(
+        r#"start: %json {
+            "type": "object",
+            "properties": { "a": { "type": "integer" } },
+            "additionalProperties": { "type": "string" },
+            "x-guidance": { "json_allow_general_unicode_escapes": true }
+        }"#,
+        &["{\"a\x7f\":\"x\"}"],
+        &[r#"{"a":"x"}"#],
+    );
+    lark_str_test_many(
+        r#"start: %json {
+            "type": "object",
+            "properties": { "a\u007f": { "type": "integer" } },
+            "additionalProperties": { "type": "string" },
+            "x-guidance": { "json_allow_general_unicode_escapes": true }
+        }"#,
+        &["{\"a\x7f\":1}"],
+        &["{\"\\u0061\x7f\":\"x\"}"],
+    );
+    lark_str_test_many(
+        r#"start: %json {
+            "type": "object",
+            "patternProperties": { "^a": { "type": "integer" } },
+            "additionalProperties": { "type": "string" },
+            "x-guidance": { "json_allow_general_unicode_escapes": true }
+        }"#,
+        &["{\"b\":\"\x7f\"}"],
+        &["{\"a\x7f\":\"x\"}"],
     );
 }
 
