@@ -6,7 +6,8 @@ use anyhow::{anyhow, bail, Context, Result};
 use derivre::{ExprRef, JsonQuoteOptions, RegexAst};
 use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
+use std::fmt::Write;
 
 use super::numeric::number_regex;
 use super::schema::{build_schema, ArraySchema, ObjectSchema, OptSchemaExt, Schema};
@@ -39,8 +40,39 @@ pub struct JsonCompileOptions {
     pub retriever: Option<RetrieveWrapper>,
 }
 
-fn json_dumps(target: &serde_json::Value) -> String {
-    serde_json::to_string(target).unwrap()
+fn quote_property_name(name: &str, allowed: Option<&str>) -> Option<String> {
+    let Some(allowed) = allowed else {
+        return Some(serde_json::to_string(name).unwrap());
+    };
+    // Keep one spelling for fast-forwarding. Fall back to \uXXXX only when
+    // the usual short escape is disabled or the character has none.
+    let mut quoted = String::with_capacity(name.len() + 2);
+    quoted.push('"');
+    for c in name.chars() {
+        let escape = match c {
+            '"' | '\\' => c,
+            '\x08' => 'b',
+            '\x0c' => 'f',
+            '\n' => 'n',
+            '\r' => 'r',
+            '\t' => 't',
+            '\0'..='\x1f' => 'u',
+            _ => {
+                quoted.push(c);
+                continue;
+            }
+        };
+        if escape != 'u' && allowed.contains(escape) {
+            quoted.push('\\');
+            quoted.push(escape);
+        } else if allowed.contains('u') {
+            write!(quoted, "\\u{:04x}", c as u32).unwrap();
+        } else {
+            return None;
+        }
+    }
+    quoted.push('"');
+    Some(quoted)
 }
 
 // Keep both JSON string paths aligned with Derivre's regular escape policy.
@@ -157,6 +189,16 @@ impl Compiler {
         } else {
             RegexAst::NoMatch
         };
+
+        // A skipped optional key may have been the only path to a string schema.
+        if let Some(escapes) = &self.options.json_allowed_escapes {
+            for escape in escapes.chars() {
+                if !matches!(escape, '"' | '\\' | 'b' | 'f' | 'n' | 'r' | 't' | 'u') {
+                    bail!("invalid escape character in allowed_escapes: {escape}");
+                }
+            }
+        }
+
         let id = self
             .builder
             .add_grammar_with_skip(LLGuidanceOptions::default(), SkipSpec::once(skip))?;
@@ -368,11 +410,19 @@ impl Compiler {
         ) {
             let property_schema = self.pattern_cache.property_schema(obj, name)?;
             let is_required = obj.required.contains(name);
+            let Some(quoted_name) =
+                quote_property_name(name, self.options.json_allowed_escapes.as_deref())
+            else {
+                if is_required {
+                    return Err(anyhow!(UnsatisfiableSchemaError {
+                        message: format!("required property {name:?} cannot be represented with json_allowed_escapes"),
+                    }));
+                }
+                continue;
+            };
             if !obj.pattern_properties.is_empty() {
                 unquoted_taken_names.push(name.to_string());
             }
-            // Quote (and escape) the name
-            let quoted_name = json_dumps(&json!(name));
             let property = match self.gen_json(property_schema) {
                 Ok(node) => node,
                 Err(e) => match e.downcast_ref::<UnsatisfiableSchemaError>() {
@@ -808,8 +858,7 @@ impl Compiler {
                 match escape {
                     'u' => allow_unicode_escapes = true,
                     '\\' => short_escapes.push_str(r"\\"),
-                    '"' | 'b' | 'f' | 'n' | 'r' | 't' => short_escapes.push(escape),
-                    _ => bail!("invalid escape character in allowed_escapes: {escape}"),
+                    _ => short_escapes.push(escape),
                 }
             }
 
@@ -1262,6 +1311,9 @@ mod tests {
             for schema in [
                 json!({ "type": "string" }),
                 json!({ "type": "object" }),
+                json!({ "type": "object", "properties": { "\n": { "type": "string" } }, "additionalProperties": false }),
+                json!({ "type": "object", "properties": { "a": { "const": 1 } }, "additionalProperties": false }),
+                json!({ "type": "integer" }),
                 json!({}),
             ] {
                 let error = options

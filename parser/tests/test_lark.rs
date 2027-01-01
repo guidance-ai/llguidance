@@ -863,6 +863,41 @@ fn test_json_general_unicode_escapes_respect_allowed_escapes() {
     );
 }
 
+#[test]
+fn test_json_declared_keys_respect_allowed_escapes() {
+    lark_str_test_many(
+        r#"start: %json {
+            "type": "object", "properties": {"a\nb": {"const": 1}, "a\tb": {"const": 2}},
+            "additionalProperties": false, "x-guidance": {"json_allowed_escapes": "t"}
+        }"#,
+        &[r#"{}"#, r#"{"a\tb":2}"#],
+        &[r#"{"a\nb":1}"#, r#"{"a\u000ab":1}"#],
+    );
+}
+
+#[test]
+fn test_json_required_key_unicode_escape() {
+    lark_str_test_many(
+        r#"start: %json {
+            "type": "object", "required": ["a\"b"], "additionalProperties": {"const": 1},
+            "x-guidance": {"json_allowed_escapes": "u"}
+        }"#,
+        &[r#"{"a\u0022b":1}"#],
+        &[r#"{"a\"b":1}"#, r#"{}"#],
+    );
+}
+
+#[test]
+fn test_json_required_key_without_allowed_escape() {
+    json_err_test(
+        &json!({
+            "type": "object", "required": ["\u{0}"],
+            "x-guidance": {"json_allowed_escapes": "n"}
+        }),
+        "cannot be represented with json_allowed_escapes",
+    );
+}
+
 /// Leaves regex-constrained strings on the existing decoded-pattern matching path.
 #[test]
 fn test_json_general_unicode_escapes_do_not_change_regex_constraints() {
