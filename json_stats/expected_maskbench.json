@@ -11977,7 +11977,7 @@
   "Kubernetes---kb_1058_Normalized.json": {},
   "Kubernetes---kb_1059_Normalized.json": {},
   "Kubernetes---kb_105_Normalized.json": {
-    "json_error": "Unknown format: byte"
+    "validation_error": "test #0: token not accepted at ⟦{\"‧api‧Version‧\":\"‧v‧1‧\",\"‧kind‧\":\"‧Config‧Map‧\",\"‧metadata‧\":{\"‧name‧\":\"‧example‧-config‧map‧\",\"‧namespace‧\":\"‧default‧\",\"‧labels⟧ * ⟦\":{\"⟧ * ⟦app‧\":\"‧example‧\"},\"⟧ mask: TokenSet: 123226/128256; ALL EXCEPT EOS ⟨\"⟩ ≺HEX[a1]≻ ≺HEX[a2]≻ ≺HEX[a3]≻ ≺HEX[a4]≻ ≺HEX[a5]≻ ≺HEX[a6]≻ ≺HEX[a7]≻ ≺HEX[a8]≻ ≺HEX[a9]≻ ≺HEX[aa]≻ ≺HEX[ab]≻ ≺HEX[ac]≻ ≺HEX[ae]≻ ≺HEX[af]≻ ≺HEX[b0]≻ ≺HEX[b1]≻ ≺HEX[b2]≻ ≺HEX[b3]≻ ≺HEX[b4]≻ ≺HEX[b5]≻ ≺HEX[b6]≻ ≺HEX[b7]≻ ≺HEX[b8]≻ ≺HEX[b9]≻ ≺HEX[ba]≻ ≺HEX[bb]≻ ≺HEX[bc]≻ ≺HEX[bd]≻ ≺HEX[be]≻ ≺HEX[bf]≻ ≺HEX[c0]≻ ≺HEX[c1]≻ ≺HEX[f5]≻ ≺HEX[f6]≻ ≺HEX[f7]≻ ≺HEX[f8]≻ ≺HEX[f9]≻ ≺HEX[fa]≻ ≺HEX[fb]≻ ≺HEX[fc]≻ ≺HEX[fd]≻ ≺HEX[fe]≻ ≺HEX[ff]≻ ⟨\\0⟩ ⟨\\u{1}⟩ ⟨\\u{2}⟩ ⟨\\u{3}⟩ ⟨\\u{4}⟩ ..."
   },
   "Kubernetes---kb_1060_Normalized.json": {},
   "Kubernetes---kb_1061_Normalized.json": {},
@@ -11990,7 +11990,7 @@
   "Kubernetes---kb_1068_Normalized.json": {},
   "Kubernetes---kb_1069_Normalized.json": {},
   "Kubernetes---kb_106_Normalized.json": {
-    "json_error": "Unknown format: byte"
+    "validation_error": "test #0: token not accepted at ⟦{\"‧api‧Version‧\":\"‧v‧1‧\",\"‧kind‧\":\"‧Config‧Map‧\",\"‧metadata‧\":{\"‧name‧\":\"‧example‧-config‧map‧\",\"‧namespace‧\":\"‧default‧\",\"‧labels⟧ * ⟦\":{\"⟧ * ⟦app‧\":\"‧example‧\"},\"⟧ mask: TokenSet: 123226/128256; ALL EXCEPT EOS ⟨\"⟩ ≺HEX[a1]≻ ≺HEX[a2]≻ ≺HEX[a3]≻ ≺HEX[a4]≻ ≺HEX[a5]≻ ≺HEX[a6]≻ ≺HEX[a7]≻ ≺HEX[a8]≻ ≺HEX[a9]≻ ≺HEX[aa]≻ ≺HEX[ab]≻ ≺HEX[ac]≻ ≺HEX[ae]≻ ≺HEX[af]≻ ≺HEX[b0]≻ ≺HEX[b1]≻ ≺HEX[b2]≻ ≺HEX[b3]≻ ≺HEX[b4]≻ ≺HEX[b5]≻ ≺HEX[b6]≻ ≺HEX[b7]≻ ≺HEX[b8]≻ ≺HEX[b9]≻ ≺HEX[ba]≻ ≺HEX[bb]≻ ≺HEX[bc]≻ ≺HEX[bd]≻ ≺HEX[be]≻ ≺HEX[bf]≻ ≺HEX[c0]≻ ≺HEX[c1]≻ ≺HEX[f5]≻ ≺HEX[f6]≻ ≺HEX[f7]≻ ≺HEX[f8]≻ ≺HEX[f9]≻ ≺HEX[fa]≻ ≺HEX[fb]≻ ≺HEX[fc]≻ ≺HEX[fd]≻ ≺HEX[fe]≻ ≺HEX[ff]≻ ⟨\\0⟩ ⟨\\u{1}⟩ ⟨\\u{2}⟩ ⟨\\u{3}⟩ ⟨\\u{4}⟩ ..."
   },
   "Kubernetes---kb_1070_Normalized.json": {},
   "Kubernetes---kb_1071_Normalized.json": {},
@@ -12078,23 +12078,19 @@
   "Kubernetes---kb_1145_Normalized.json": {},
   "Kubernetes---kb_1146_Normalized.json": {},
   "Kubernetes---kb_1147_Normalized.json": {
-    "json_error": "Unknown format: byte"
+    "validation_error": "test #0: token not accepted at ⟦{\"‧service‧\":{\"‧name‧\":\"‧my‧-web‧hook‧-service‧\",\"‧namespace‧\":\"‧default‧\",\"‧path‧\":\"/‧web‧hook‧\",\"‧port‧\":‧844‧3‧},\"‧ca‧Bundle⟧ * ⟦\":\"⟧ * ⟦-----‧BEGIN‧ CERT‧IFICATE⟧ mask: TokenSet: 123226/128256; ALL EXCEPT EOS ⟨\"⟩ ≺HEX[a1]≻ ≺HEX[a2]≻ ≺HEX[a3]≻ ≺HEX[a4]≻ ≺HEX[a5]≻ ≺HEX[a6]≻ ≺HEX[a7]≻ ≺HEX[a8]≻ ≺HEX[a9]≻ ≺HEX[aa]≻ ≺HEX[ab]≻ ≺HEX[ac]≻ ≺HEX[ae]≻ ≺HEX[af]≻ ≺HEX[b0]≻ ≺HEX[b1]≻ ≺HEX[b2]≻ ≺HEX[b3]≻ ≺HEX[b4]≻ ≺HEX[b5]≻ ≺HEX[b6]≻ ≺HEX[b7]≻ ≺HEX[b8]≻ ≺HEX[b9]≻ ≺HEX[ba]≻ ≺HEX[bb]≻ ≺HEX[bc]≻ ≺HEX[bd]≻ ≺HEX[be]≻ ≺HEX[bf]≻ ≺HEX[c0]≻ ≺HEX[c1]≻ ≺HEX[f5]≻ ≺HEX[f6]≻ ≺HEX[f7]≻ ≺HEX[f8]≻ ≺HEX[f9]≻ ≺HEX[fa]≻ ≺HEX[fb]≻ ≺HEX[fc]≻ ≺HEX[fd]≻ ≺HEX[fe]≻ ≺HEX[ff]≻ ⟨\\0⟩ ⟨\\u{1}⟩ ⟨\\u{2}⟩ ⟨\\u{3}⟩ ⟨\\u{4}⟩ ..."
   },
-  "Kubernetes---kb_1148_Normalized.json": {
-    "json_error": "Unknown format: byte"
-  },
-  "Kubernetes---kb_1149_Normalized.json": {
-    "json_error": "Unknown format: byte"
-  },
+  "Kubernetes---kb_1148_Normalized.json": {},
+  "Kubernetes---kb_1149_Normalized.json": {},
   "Kubernetes---kb_114_Normalized.json": {},
   "Kubernetes---kb_1150_Normalized.json": {
-    "json_error": "Unknown format: byte"
+    "validation_error": "test #0: token not accepted at ⟦{\"‧service‧\":{\"‧name‧\":\"‧example‧-service‧\",\"‧namespace‧\":\"‧default‧\",\"‧path‧\":\"/‧web‧hook‧\",\"‧port‧\":‧443‧},\"‧ca‧Bundle⟧ * ⟦\":\"⟧ * ⟦-----‧BEGIN‧ CERT‧IFICATE⟧ mask: TokenSet: 123226/128256; ALL EXCEPT EOS ⟨\"⟩ ≺HEX[a1]≻ ≺HEX[a2]≻ ≺HEX[a3]≻ ≺HEX[a4]≻ ≺HEX[a5]≻ ≺HEX[a6]≻ ≺HEX[a7]≻ ≺HEX[a8]≻ ≺HEX[a9]≻ ≺HEX[aa]≻ ≺HEX[ab]≻ ≺HEX[ac]≻ ≺HEX[ae]≻ ≺HEX[af]≻ ≺HEX[b0]≻ ≺HEX[b1]≻ ≺HEX[b2]≻ ≺HEX[b3]≻ ≺HEX[b4]≻ ≺HEX[b5]≻ ≺HEX[b6]≻ ≺HEX[b7]≻ ≺HEX[b8]≻ ≺HEX[b9]≻ ≺HEX[ba]≻ ≺HEX[bb]≻ ≺HEX[bc]≻ ≺HEX[bd]≻ ≺HEX[be]≻ ≺HEX[bf]≻ ≺HEX[c0]≻ ≺HEX[c1]≻ ≺HEX[f5]≻ ≺HEX[f6]≻ ≺HEX[f7]≻ ≺HEX[f8]≻ ≺HEX[f9]≻ ≺HEX[fa]≻ ≺HEX[fb]≻ ≺HEX[fc]≻ ≺HEX[fd]≻ ≺HEX[fe]≻ ≺HEX[ff]≻ ⟨\\0⟩ ⟨\\u{1}⟩ ⟨\\u{2}⟩ ⟨\\u{3}⟩ ⟨\\u{4}⟩ ..."
   },
   "Kubernetes---kb_1151_Normalized.json": {
-    "json_error": "Unknown format: byte"
+    "validation_error": "test #0: token not accepted at ⟦{\"‧service‧\":{\"‧name‧\":\"‧my‧-web‧hook‧-service‧\",\"‧namespace‧\":\"‧default‧\",\"‧path‧\":\"/‧web‧hook‧\",\"‧port‧\":‧443‧},\"‧ca‧Bundle⟧ * ⟦\":\"⟧ * ⟦-----‧BEGIN‧ CERT‧IFICATE⟧ mask: TokenSet: 123226/128256; ALL EXCEPT EOS ⟨\"⟩ ≺HEX[a1]≻ ≺HEX[a2]≻ ≺HEX[a3]≻ ≺HEX[a4]≻ ≺HEX[a5]≻ ≺HEX[a6]≻ ≺HEX[a7]≻ ≺HEX[a8]≻ ≺HEX[a9]≻ ≺HEX[aa]≻ ≺HEX[ab]≻ ≺HEX[ac]≻ ≺HEX[ae]≻ ≺HEX[af]≻ ≺HEX[b0]≻ ≺HEX[b1]≻ ≺HEX[b2]≻ ≺HEX[b3]≻ ≺HEX[b4]≻ ≺HEX[b5]≻ ≺HEX[b6]≻ ≺HEX[b7]≻ ≺HEX[b8]≻ ≺HEX[b9]≻ ≺HEX[ba]≻ ≺HEX[bb]≻ ≺HEX[bc]≻ ≺HEX[bd]≻ ≺HEX[be]≻ ≺HEX[bf]≻ ≺HEX[c0]≻ ≺HEX[c1]≻ ≺HEX[f5]≻ ≺HEX[f6]≻ ≺HEX[f7]≻ ≺HEX[f8]≻ ≺HEX[f9]≻ ≺HEX[fa]≻ ≺HEX[fb]≻ ≺HEX[fc]≻ ≺HEX[fd]≻ ≺HEX[fe]≻ ≺HEX[ff]≻ ⟨\\0⟩ ⟨\\u{1}⟩ ⟨\\u{2}⟩ ⟨\\u{3}⟩ ⟨\\u{4}⟩ ..."
   },
   "Kubernetes---kb_1152_Normalized.json": {
-    "json_error": "Unknown format: byte"
+    "validation_error": "test #1: token not accepted at ⟦{\"‧ca‧Bundle‧\":\"⟧ * ⟦-----⟧ * ⟦BEGIN‧ CERT‧IFICATE‧-----⟧ mask: TokenSet: 30301/128256; ⟨\"⟩ ⟨+⟩ ⟨/⟩ ⟨0⟩ ⟨1⟩ ⟨2⟩ ⟨3⟩ ⟨4⟩ ⟨5⟩ ⟨6⟩ ⟨7⟩ ⟨8⟩ ⟨9⟩ ⟨A⟩ ⟨B⟩ ⟨C⟩ ⟨D⟩ ⟨E⟩ ⟨F⟩ ⟨G⟩ ⟨H⟩ ⟨I⟩ ⟨J⟩ ⟨K⟩ ⟨L⟩ ⟨M⟩ ⟨N⟩ ⟨O⟩ ⟨P⟩ ⟨Q⟩ ⟨R⟩ ⟨S⟩ ⟨T⟩ ⟨U⟩ ⟨V⟩ ⟨W⟩ ⟨X⟩ ⟨Y⟩ ⟨Z⟩ ⟨a⟩ ⟨b⟩ ⟨c⟩ ⟨d⟩ ⟨e⟩ ⟨f⟩ ⟨g⟩ ⟨h⟩ ⟨i⟩ ⟨j⟩ ⟨k⟩ ..."
   },
   "Kubernetes---kb_1153_Normalized.json": {},
   "Kubernetes---kb_1154_Normalized.json": {},
@@ -12318,9 +12314,7 @@
   "Kubernetes---kb_337_Normalized.json": {},
   "Kubernetes---kb_338_Normalized.json": {},
   "Kubernetes---kb_339_Normalized.json": {},
-  "Kubernetes---kb_33_Normalized.json": {
-    "json_error": "Unknown format: byte"
-  },
+  "Kubernetes---kb_33_Normalized.json": {},
   "Kubernetes---kb_340_Normalized.json": {},
   "Kubernetes---kb_341_Normalized.json": {},
   "Kubernetes---kb_342_Normalized.json": {},
@@ -12331,18 +12325,14 @@
   "Kubernetes---kb_347_Normalized.json": {},
   "Kubernetes---kb_348_Normalized.json": {},
   "Kubernetes---kb_349_Normalized.json": {},
-  "Kubernetes---kb_34_Normalized.json": {
-    "json_error": "Unknown format: byte"
-  },
+  "Kubernetes---kb_34_Normalized.json": {},
   "Kubernetes---kb_354_Normalized.json": {},
   "Kubernetes---kb_355_Normalized.json": {},
   "Kubernetes---kb_356_Normalized.json": {},
   "Kubernetes---kb_357_Normalized.json": {},
   "Kubernetes---kb_358_Normalized.json": {},
   "Kubernetes---kb_359_Normalized.json": {},
-  "Kubernetes---kb_35_Normalized.json": {
-    "json_error": "Unknown format: byte"
-  },
+  "Kubernetes---kb_35_Normalized.json": {},
   "Kubernetes---kb_360_Normalized.json": {},
   "Kubernetes---kb_361_Normalized.json": {},
   "Kubernetes---kb_362_Normalized.json": {},
@@ -12733,9 +12723,7 @@
   "Kubernetes---kb_737_Normalized.json": {},
   "Kubernetes---kb_738_Normalized.json": {},
   "Kubernetes---kb_739_Normalized.json": {},
-  "Kubernetes---kb_73_Normalized.json": {
-    "json_error": "Unknown format: byte"
-  },
+  "Kubernetes---kb_73_Normalized.json": {},
   "Kubernetes---kb_740_Normalized.json": {},
   "Kubernetes---kb_741_Normalized.json": {},
   "Kubernetes---kb_742_Normalized.json": {},
@@ -12746,9 +12734,7 @@
   "Kubernetes---kb_747_Normalized.json": {},
   "Kubernetes---kb_748_Normalized.json": {},
   "Kubernetes---kb_749_Normalized.json": {},
-  "Kubernetes---kb_74_Normalized.json": {
-    "json_error": "Unknown format: byte"
-  },
+  "Kubernetes---kb_74_Normalized.json": {},
   "Kubernetes---kb_750_Normalized.json": {},
   "Kubernetes---kb_751_Normalized.json": {},
   "Kubernetes---kb_752_Normalized.json": {},
@@ -12760,7 +12746,7 @@
   "Kubernetes---kb_758_Normalized.json": {},
   "Kubernetes---kb_759_Normalized.json": {},
   "Kubernetes---kb_75_Normalized.json": {
-    "json_error": "Unknown format: byte"
+    "validation_error": "test #0: token not accepted at ⟦{\"‧certificate‧\":\"‧base‧64⟧ * ⟦ encoded⟧ * ⟦ certificate‧\",\"‧conditions‧\":[{\"⟧ mask: TokenSet: 30285/128256; ⟨+⟩ ⟨/⟩ ⟨0⟩ ⟨1⟩ ⟨2⟩ ⟨3⟩ ⟨4⟩ ⟨5⟩ ⟨6⟩ ⟨7⟩ ⟨8⟩ ⟨9⟩ ⟨A⟩ ⟨B⟩ ⟨C⟩ ⟨D⟩ ⟨E⟩ ⟨F⟩ ⟨G⟩ ⟨H⟩ ⟨I⟩ ⟨J⟩ ⟨K⟩ ⟨L⟩ ⟨M⟩ ⟨N⟩ ⟨O⟩ ⟨P⟩ ⟨Q⟩ ⟨R⟩ ⟨S⟩ ⟨T⟩ ⟨U⟩ ⟨V⟩ ⟨W⟩ ⟨X⟩ ⟨Y⟩ ⟨Z⟩ ⟨a⟩ ⟨b⟩ ⟨c⟩ ⟨d⟩ ⟨e⟩ ⟨f⟩ ⟨g⟩ ⟨h⟩ ⟨i⟩ ⟨j⟩ ⟨k⟩ ⟨l⟩ ..."
   },
   "Kubernetes---kb_760_Normalized.json": {},
   "Kubernetes---kb_761_Normalized.json": {},
@@ -12773,7 +12759,7 @@
   "Kubernetes---kb_768_Normalized.json": {},
   "Kubernetes---kb_769_Normalized.json": {},
   "Kubernetes---kb_76_Normalized.json": {
-    "json_error": "Unknown format: byte"
+    "validation_error": "test #0: token not accepted at ⟦{\"‧certificate‧\":\"‧base‧64⟧ * ⟦ encoded⟧ * ⟦ certificate‧\",\"‧conditions‧\":[{\"⟧ mask: TokenSet: 30285/128256; ⟨+⟩ ⟨/⟩ ⟨0⟩ ⟨1⟩ ⟨2⟩ ⟨3⟩ ⟨4⟩ ⟨5⟩ ⟨6⟩ ⟨7⟩ ⟨8⟩ ⟨9⟩ ⟨A⟩ ⟨B⟩ ⟨C⟩ ⟨D⟩ ⟨E⟩ ⟨F⟩ ⟨G⟩ ⟨H⟩ ⟨I⟩ ⟨J⟩ ⟨K⟩ ⟨L⟩ ⟨M⟩ ⟨N⟩ ⟨O⟩ ⟨P⟩ ⟨Q⟩ ⟨R⟩ ⟨S⟩ ⟨T⟩ ⟨U⟩ ⟨V⟩ ⟨W⟩ ⟨X⟩ ⟨Y⟩ ⟨Z⟩ ⟨a⟩ ⟨b⟩ ⟨c⟩ ⟨d⟩ ⟨e⟩ ⟨f⟩ ⟨g⟩ ⟨h⟩ ⟨i⟩ ⟨j⟩ ⟨k⟩ ⟨l⟩ ..."
   },
   "Kubernetes---kb_770_Normalized.json": {},
   "Kubernetes---kb_771_Normalized.json": {},
@@ -12940,12 +12926,8 @@
   "Kubernetes---kb_930_Normalized.json": {},
   "Kubernetes---kb_931_Normalized.json": {},
   "Kubernetes---kb_932_Normalized.json": {},
-  "Kubernetes---kb_933_Normalized.json": {
-    "json_error": "Unknown format: byte"
-  },
-  "Kubernetes---kb_934_Normalized.json": {
-    "json_error": "Unknown format: byte"
-  },
+  "Kubernetes---kb_933_Normalized.json": {},
+  "Kubernetes---kb_934_Normalized.json": {},
   "Kubernetes---kb_935_Normalized.json": {},
   "Kubernetes---kb_936_Normalized.json": {},
   "Kubernetes---kb_937_Normalized.json": {},
@@ -13019,29 +13001,25 @@
   "Kubernetes---kb_9_Normalized.json": {},
   "MCPspec---CallToolRequest.json": {},
   "MCPspec---CallToolResult.json": {
-    "json_error": "Unknown format: byte"
+    "validation_error": "test #0: token not accepted at ⟦\":[\"‧assistant‧\"],\"‧priority‧\":‧0‧.‧5‧},\"‧text‧\":\"‧Hello‧,‧ world‧!‧\",\"‧type‧\":\"‧text‧\"},{\"‧annotations‧\":{\"‧aud‧ience‧\":[\"‧user‧\"],\"‧priority‧\":‧1‧},\"‧data‧\":\"/‧9‧j‧/‧4‧AA‧Q‧Sk‧Z‧JR‧g‧ABA‧QE‧AS‧AB‧IA‧AD‧/⟧ * ⟦...⟧ * ⟦/‧9‧k‧=\"⟧ mask: TokenSet: 30297/128256; ⟨\"⟩ ⟨+⟩ ⟨/⟩ ⟨0⟩ ⟨1⟩ ⟨2⟩ ⟨3⟩ ⟨4⟩ ⟨5⟩ ⟨6⟩ ⟨7⟩ ⟨8⟩ ⟨9⟩ ⟨A⟩ ⟨B⟩ ⟨C⟩ ⟨D⟩ ⟨E⟩ ⟨F⟩ ⟨G⟩ ⟨H⟩ ⟨I⟩ ⟨J⟩ ⟨K⟩ ⟨L⟩ ⟨M⟩ ⟨N⟩ ⟨O⟩ ⟨P⟩ ⟨Q⟩ ⟨R⟩ ⟨S⟩ ⟨T⟩ ⟨U⟩ ⟨V⟩ ⟨W⟩ ⟨X⟩ ⟨Y⟩ ⟨Z⟩ ⟨a⟩ ⟨b⟩ ⟨c⟩ ⟨d⟩ ⟨e⟩ ⟨f⟩ ⟨g⟩ ⟨h⟩ ⟨i⟩ ⟨j⟩ ⟨k⟩ ..."
   },
   "MCPspec---CancelledNotification.json": {},
   "MCPspec---ClientNotification.json": {},
   "MCPspec---ClientRequest.json": {
     "json_error": "Unknown format: uri-template"
   },
-  "MCPspec---ClientResult.json": {
-    "json_error": "Unknown format: byte"
-  },
+  "MCPspec---ClientResult.json": {},
   "MCPspec---CompleteRequest.json": {
     "json_error": "Unknown format: uri-template"
   },
   "MCPspec---CompleteResult.json": {},
   "MCPspec---CreateMessageRequest.json": {
-    "json_error": "Unknown format: byte"
+    "validation_error": "test #0: token not accepted at ⟦{\"‧method‧\":\"‧sampling‧/create‧Message‧\",\"‧params‧\":{\"‧max‧Tokens‧\":‧102‧4‧,\"‧messages‧\":[{\"‧content‧\":{\"⟧ * ⟦type⟧ * ⟦\":\"‧text‧\",\"‧text⟧ mask: TokenSet: 15/128256; ⟨a⟩ ⟨d⟩ ⟨t⟩ ⟨an⟩ ⟨te⟩ ⟨data⟩ ⟨ann⟩ ⟨text⟩ ⟨da⟩ ⟨annot⟩ ⟨dat⟩ ⟨anno⟩ ⟨annotation⟩ ⟨tex⟩ ⟨annotations⟩"
   },
-  "MCPspec---CreateMessageResult.json": {
-    "json_error": "Unknown format: byte"
-  },
+  "MCPspec---CreateMessageResult.json": {},
   "MCPspec---GetPromptRequest.json": {},
   "MCPspec---GetPromptResult.json": {
-    "json_error": "Unknown format: byte"
+    "validation_error": "test #0: token not accepted at ⟦{\"‧_‧meta‧\":‧{}‧,\"‧description‧\":\"‧Example‧ prompt‧ response‧\",\"‧messages‧\":[{\"‧content‧\":{\"‧text‧\":\"‧Hello‧,‧ world‧!‧\",\"‧type‧\":\"‧text‧\",\"‧annotations⟧ * ⟦\":{\"⟧ * ⟦priority‧\":‧1‧,\"⟧ mask: TokenSet: 123226/128256; ALL EXCEPT EOS ⟨\"⟩ ≺HEX[a1]≻ ≺HEX[a2]≻ ≺HEX[a3]≻ ≺HEX[a4]≻ ≺HEX[a5]≻ ≺HEX[a6]≻ ≺HEX[a7]≻ ≺HEX[a8]≻ ≺HEX[a9]≻ ≺HEX[aa]≻ ≺HEX[ab]≻ ≺HEX[ac]≻ ≺HEX[ae]≻ ≺HEX[af]≻ ≺HEX[b0]≻ ≺HEX[b1]≻ ≺HEX[b2]≻ ≺HEX[b3]≻ ≺HEX[b4]≻ ≺HEX[b5]≻ ≺HEX[b6]≻ ≺HEX[b7]≻ ≺HEX[b8]≻ ≺HEX[b9]≻ ≺HEX[ba]≻ ≺HEX[bb]≻ ≺HEX[bc]≻ ≺HEX[bd]≻ ≺HEX[be]≻ ≺HEX[bf]≻ ≺HEX[c0]≻ ≺HEX[c1]≻ ≺HEX[f5]≻ ≺HEX[f6]≻ ≺HEX[f7]≻ ≺HEX[f8]≻ ≺HEX[f9]≻ ≺HEX[fa]≻ ≺HEX[fb]≻ ≺HEX[fc]≻ ≺HEX[fd]≻ ≺HEX[fe]≻ ≺HEX[ff]≻ ⟨\\0⟩ ⟨\\u{1}⟩ ⟨\\u{2}⟩ ⟨\\u{3}⟩ ⟨\\u{4}⟩ ..."
   },
   "MCPspec---InitializeRequest.json": {},
   "MCPspec---InitializeResult.json": {},
@@ -13064,20 +13042,16 @@
   "MCPspec---ProgressNotification.json": {},
   "MCPspec---PromptListChangedNotification.json": {},
   "MCPspec---ReadResourceRequest.json": {},
-  "MCPspec---ReadResourceResult.json": {
-    "json_error": "Unknown format: byte"
-  },
+  "MCPspec---ReadResourceResult.json": {},
   "MCPspec---ResourceListChangedNotification.json": {},
   "MCPspec---ResourceUpdatedNotification.json": {},
   "MCPspec---Result.json": {},
   "MCPspec---RootsListChangedNotification.json": {},
   "MCPspec---ServerNotification.json": {},
   "MCPspec---ServerRequest.json": {
-    "json_error": "Unknown format: byte"
+    "validation_error": "test #0: token not accepted at ⟦{\"‧method‧\":\"‧sampling‧/create‧Message‧\",\"‧params‧\":{\"⟧ * ⟦messages⟧ * ⟦\":[{\"‧role‧\":\"‧assistant⟧ mask: TokenSet: 9/128256; ⟨i⟩ ⟨m⟩ ⟨in⟩ ⟨include⟩ ⟨ma⟩ ⟨max⟩ ⟨inc⟩ ⟨incl⟩ ⟨inclu⟩"
   },
-  "MCPspec---ServerResult.json": {
-    "json_error": "Unknown format: byte"
-  },
+  "MCPspec---ServerResult.json": {},
   "MCPspec---SetLevelRequest.json": {},
   "MCPspec---SubscribeRequest.json": {},
   "MCPspec---ToolListChangedNotification.json": {},

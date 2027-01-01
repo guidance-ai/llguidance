@@ -21,6 +21,31 @@ use serde_json::json;
 
 use llg_test_utils::json_schema_check;
 
+// OpenAPI's byte string format uses standard, padded RFC 4648 base64.
+#[rstest]
+#[case("", true)]
+#[case("Zg==", true)]
+#[case("Zm8=", true)]
+#[case("Zm9v", true)]
+#[case("Zm9vYg==", true)]
+#[case("+/8=", true)]
+#[case("Zg", false)]
+#[case("Zg=", false)]
+#[case("Zh==", false)] // nonzero unused bits
+#[case("Zm9=", false)] // nonzero unused bits
+#[case("Zm9v=", false)]
+#[case("Z=8=", false)]
+#[case("Zg==Zm9v", false)]
+#[case("-_8=", false)]
+#[case("Zm9v\n", false)]
+pub fn openapi_byte(#[case] value: &str, #[case] valid: bool) {
+    json_schema_check(
+        &json!({"type":"string", "format":"byte"}),
+        &json!(value),
+        valid,
+    );
+}
+
 #[rstest]
 #[case("1963-06-19T08:30:06.283185Z")] // Test Suite: "a valid date-time string"
 #[case("1963-06-19T08:30:06Z")] // Test Suite: "a valid date-time string without second fraction"

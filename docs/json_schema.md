@@ -50,7 +50,7 @@ String features:
 - `minLength`
 - `maxLength`
 - `pattern` (99%) - lookarounds not supported
-- `format` (74%), with the following formats: `date-time`, `time`, `date`, `duration`, `email`, `hostname`, `ipv4`, `ipv6`, `uuid`, `uri`
+- `format` (74%), with the following formats: `date-time`, `time`, `date`, `duration`, `email`, `hostname`, `ipv4`, `ipv6`, `uuid`, `uri`, and the OpenAPI [`byte`](https://spec.openapis.org/registry/format/byte) format (canonical RFC 4648 base64)
 
 Number features (for both integer and number):
 
