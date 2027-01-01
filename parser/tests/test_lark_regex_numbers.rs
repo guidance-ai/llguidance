@@ -41,7 +41,6 @@ fn grammar(keyword: &str, schema: &Value) -> String {
     &["9007199254740992"]
 )]
 #[case::integer_exclusive_multiple(json!({"type": "integer", "exclusiveMinimum": 0, "multipleOf": 10}), &["10", "2500"], &["0", "-10", "FINAL_REJECT:15"])]
-#[case::integer_draft4_exclusive(json!({"type": "integer", "minimum": 0, "exclusiveMinimum": true}), &["1"], &["0"])]
 #[case::number(json!({"type": "number"}), &["0", "-0.5", "3.25", "1e3", "2E-7"], &["FINAL_REJECT:1.", ".5", "+1", "01"])]
 #[case::number_range(json!({"type": "number", "minimum": -17.3, "maximum": 33.721}), &["-17.3", "0", "33.7", "33.721"], &["-17.31", "33.7211", "34"])]
 #[case::number_exclusive(json!({"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1}), &["0.5", "0.999"], &["FINAL_REJECT:0", "1", "-0.5"])]
@@ -53,6 +52,19 @@ fn numbers_match_like_json(
 ) {
     for keyword in ["%json", "%regex"] {
         lark_str_test_many_quiet(&grammar(keyword, &schema), valid, invalid);
+    }
+}
+
+#[test]
+fn integer_draft4_exclusive() {
+    let schema = json!({"type": "integer", "minimum": 0, "exclusiveMinimum": true});
+    lark_str_test_many_quiet(&grammar("%regex", &schema), &["1"], &["0"]);
+    // Only %json runs the optional Draft 7 meta-schema validator.
+    let json = grammar("%json", &schema);
+    if cfg!(feature = "jsonschema_validation") {
+        lark_err_test(&json, r#"Invalid schema: true is not of type "number""#);
+    } else {
+        lark_str_test_many_quiet(&json, &["1"], &["0"]);
     }
 }
 
@@ -87,12 +99,25 @@ fn integer_negative_zero(#[case] mut schema: Value, #[case] zero_in_range: bool)
 }
 
 #[rstest]
+#[case::null_minimum("integer", "minimum", json!(null))]
+#[case::string_minimum("integer", "minimum", json!("1"))]
+#[case::null_multiple_of("number", "multipleOf", json!(null))]
+fn invalid_number_keyword(#[case] ty: &str, #[case] keyword: &str, #[case] value: Value) {
+    let schema = json!({"type": ty, keyword: value});
+    let error = format!("Expected f64 for '{keyword}'");
+    lark_err_test(&grammar("%regex", &schema), &error);
+    let json_error = if cfg!(feature = "jsonschema_validation") {
+        format!(r#"Invalid schema: {value} is not of type "number""#)
+    } else {
+        error
+    };
+    lark_err_test(&grammar("%json", &schema), &json_error);
+}
+
+#[rstest]
 #[case::empty_integer_range(json!({"type": "integer", "minimum": 5, "maximum": 1}), "Unsatisfiable schema")]
 #[case::no_integer_in_range(json!({"type": "integer", "minimum": 1.2, "maximum": 1.8}), "contains no integer values")]
 #[case::multiple_of_too_precise(json!({"type": "number", "multipleOf": 0.12345678912}), "too many digits")]
-#[case::null_minimum(json!({"type": "integer", "minimum": null}), "Expected f64 for 'minimum'")]
-#[case::string_minimum(json!({"type": "integer", "minimum": "1"}), "Expected f64 for 'minimum'")]
-#[case::null_multiple_of(json!({"type": "number", "multipleOf": null}), "Expected f64 for 'multipleOf'")]
 fn number_errors_match_json(#[case] schema: Value, #[case] error: &str) {
     for keyword in ["%json", "%regex"] {
         lark_err_test(&grammar(keyword, &schema), error);
