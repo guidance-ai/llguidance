@@ -1055,6 +1055,13 @@ impl ParserState {
         }
     }
 
+    fn truncate_bytes(&mut self, len: usize) {
+        self.bytes.truncate(len);
+        if let Some(keys) = &mut self.json_keys {
+            keys.truncate(len);
+        }
+    }
+
     pub fn rollback(&mut self, n_bytes: usize) -> Result<()> {
         debug!("rollback: {} bytes", n_bytes);
         ensure!(self.parser_error.is_none(), "rollback: parser error");
@@ -1069,10 +1076,7 @@ impl ParserState {
         let new_len = self.byte_to_token_idx.len() - n_bytes;
 
         self.byte_to_token_idx.truncate(new_len);
-        self.bytes.truncate(new_len);
-        if let Some(keys) = &mut self.json_keys {
-            keys.truncate(new_len);
-        }
+        self.truncate_bytes(new_len);
         self.lexer_stack.truncate(new_len + 1);
 
         self.row_infos.truncate(self.num_rows());
@@ -1695,7 +1699,7 @@ impl ParserState {
                 assert!(self.lexer_spec().has_stop);
                 // reset cache in case we hit the same length again in future
                 self.last_force_bytes_len = usize::MAX;
-                self.bytes.truncate(self.bytes.len() - bt);
+                self.truncate_bytes(self.bytes.len() - bt);
             }
             (true, bt)
         } else {

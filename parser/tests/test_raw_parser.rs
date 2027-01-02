@@ -475,6 +475,10 @@ fn unique_json_keys_follow_object_scope_and_rollback() {
     }));
     let tok = llg_test_utils::get_tok_env();
     let mut m = Matcher::new(PARSER_FACTORY_PHI.create_parser(grm));
+    let escaped = tok.tokenize(r#"{"a\"b":"x\",y","a\"b":0}"#);
+    assert!(m.validate_tokens(&escaped).unwrap() < escaped.len());
+    let distinct = tok.tokenize(r#"{"a\"b":"x\",y","a\"c":0}"#);
+    assert_eq!(m.validate_tokens(&distinct).unwrap(), distinct.len());
     let prefix = tok.tokenize(r#"{"a":[{"a":1},{"a":"a"}],"#);
     let item = tok.tokenize(r#""\u0062":1,"#);
     let tail = tok.tokenize(r#""b":2}"#);
