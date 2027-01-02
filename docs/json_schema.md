@@ -104,6 +104,9 @@ Following keys are available inside of it:
   regex constraints can also use `\uXXXX` for printable characters. Valid surrogate pairs count
   as one character for `minLength` and `maxLength`, and unpaired surrogates are rejected.
   Unicode escapes remain disabled when `json_allowed_escapes` does not include `u`.
+- `json_disallow_year_zero` defaults to `false`. Set it to `true` to restrict `date` and `date-time`
+  to years 0001 through 9999, including in referenced definitions.
+  This matches the year range of [Python's `datetime`](https://docs.python.org/3/library/datetime.html#datetime.MINYEAR).
 - `lenient`, defaults to `false`; when set to `true`, the unsupported keywords and formats will be ignored; implies `coerce_one_of: true`
 
 For example:

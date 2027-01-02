@@ -35,6 +35,9 @@ pub struct JsonCompileOptions {
     /// Allow printable Unicode escapes in strings and object keys without regex constraints.
     /// Paired surrogate escapes count as one character for string length limits.
     pub json_allow_general_unicode_escapes: bool,
+    /// Restrict date and date-time formats to years 0001 through 9999.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub json_disallow_year_zero: bool,
     #[serde(skip)]
     pub retriever: Option<RetrieveWrapper>,
 }
@@ -83,6 +86,7 @@ impl Default for JsonCompileOptions {
             lenient: false,
             json_allowed_escapes: None,
             json_allow_general_unicode_escapes: false,
+            json_disallow_year_zero: false,
             retriever: None,
         }
     }

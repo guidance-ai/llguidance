@@ -428,7 +428,7 @@ impl JsonCompiler {
             lenient: false,
             json_allowed_escapes: self.json_allowed_escapes.clone(),
             json_allow_general_unicode_escapes: self.json_allow_general_unicode_escapes,
-            retriever: None,
+            ..Default::default()
         };
         compile_options.apply_to(&mut schema);
         check_grammar(TopLevelGrammar::from_json_schema(schema), check)

@@ -539,6 +539,7 @@ pub struct SchemaBuilderOptions {
     pub max_size: usize,
     pub max_stack_level: usize,
     pub lenient: bool,
+    pub disallow_year_zero: bool,
 }
 
 impl Default for SchemaBuilderOptions {
@@ -547,6 +548,7 @@ impl Default for SchemaBuilderOptions {
             max_size: 50_000,
             max_stack_level: 128, // consumes ~2.5k of stack per level
             lenient: false,
+            disallow_year_zero: false,
         }
     }
 }
@@ -565,6 +567,7 @@ pub fn build_schema(contents: Value, options: &JsonCompileOptions) -> Result<Bui
     let mut ctx = Context::new(&pre_ctx)?;
 
     ctx.options.lenient = options.lenient;
+    ctx.options.disallow_year_zero = options.json_disallow_year_zero;
 
     let root_resource = ctx.lookup_resource(&pre_ctx.base_uri)?;
     let schema = compile_resource(&ctx, root_resource)?;
@@ -994,7 +997,15 @@ fn compile_string(ctx: &Context, schema: &HashMap<&str, &Value>) -> Result<Schem
                 .to_string();
 
             if let Some(fmt) = lookup_format(&key) {
-                Some(RegexAst::Regex(fmt.to_string()))
+                let format = RegexAst::Regex(fmt.to_string());
+                if ctx.options.disallow_year_zero && matches!(key.as_str(), "date" | "date-time") {
+                    Some(RegexAst::And(vec![
+                        format,
+                        RegexAst::Regex(r"0{0,3}[1-9].*".to_string()),
+                    ]))
+                } else {
+                    Some(format)
+                }
             } else {
                 let msg = format!("Unknown format: {key}");
                 if ctx.options.lenient {

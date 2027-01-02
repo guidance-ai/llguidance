@@ -1,4 +1,4 @@
-use llg_test_utils::lark_str_test;
+use llg_test_utils::{json_schema_check, lark_str_test};
 use rstest::rstest;
 use serde_json::json;
 use serde_json_fmt::JsonFormat;
@@ -384,4 +384,22 @@ fn whitespace_pattern_bounds_entire_gap(#[case] input: &str, #[case] should_succ
     });
     let lark = format!("start: %json {schema}");
     lark_str_test(&lark, should_succeed, input, true);
+}
+
+#[rstest]
+#[case("date", "")]
+#[case("date-time", "T00:00:00Z")]
+fn disallow_year_zero(#[case] format: &str, #[case] suffix: &str) {
+    let mut schema = json!({
+        "$defs": {"d": {"type": "string", "format": format}},
+        "$ref": "#/$defs/d"
+    });
+    let zero = json!(format!("0000-01-01{suffix}"));
+    json_schema_check(&schema, &zero, true);
+
+    schema["x-guidance"] = json!({"json_disallow_year_zero": true});
+    json_schema_check(&schema, &zero, false);
+    json_schema_check(&schema, &json!(format!("0001-01-01{suffix}")), true);
+    json_schema_check(&schema, &json!(format!("2000-02-29{suffix}")), true);
+    json_schema_check(&schema, &json!(format!("2000-02-30{suffix}")), false);
 }
