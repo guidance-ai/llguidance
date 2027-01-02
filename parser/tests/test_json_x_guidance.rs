@@ -398,6 +398,7 @@ fn disallow_year_zero(#[case] format: &str, #[case] suffix: &str) {
     json_schema_check(&schema, &zero, true);
 
     schema["x-guidance"] = json!({"json_disallow_year_zero": true});
+    llguidance::JsonCompileOptions::default().apply_to(&mut schema);
     json_schema_check(&schema, &zero, false);
     json_schema_check(&schema, &json!(format!("0001-01-01{suffix}")), true);
     json_schema_check(&schema, &json!(format!("2000-02-29{suffix}")), true);

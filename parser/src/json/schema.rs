@@ -553,7 +553,11 @@ impl Default for SchemaBuilderOptions {
     }
 }
 
-pub fn build_schema(contents: Value, options: &JsonCompileOptions) -> Result<BuiltSchema> {
+pub fn build_schema(
+    contents: Value,
+    options: &JsonCompileOptions,
+    disallow_year_zero: bool,
+) -> Result<BuiltSchema> {
     if let Some(b) = contents.as_bool() {
         let s = if b {
             Schema::Any
@@ -567,7 +571,7 @@ pub fn build_schema(contents: Value, options: &JsonCompileOptions) -> Result<Bui
     let mut ctx = Context::new(&pre_ctx)?;
 
     ctx.options.lenient = options.lenient;
-    ctx.options.disallow_year_zero = options.json_disallow_year_zero;
+    ctx.options.disallow_year_zero = disallow_year_zero;
 
     let root_resource = ctx.lookup_resource(&pre_ctx.base_uri)?;
     let schema = compile_resource(&ctx, root_resource)?;
@@ -1284,7 +1288,7 @@ mod test_retriever {
             retriever: Some(wrapper.clone()),
             ..Default::default()
         };
-        let r = build_schema(schema, &options).unwrap();
+        let r = build_schema(schema, &options, false).unwrap();
         let schema = r.schema;
         let defs = r.definitions;
         match schema {
@@ -1340,6 +1344,6 @@ mod tests {
         });
         // Test failure amounts to this resulting in a stack overflow
         let options = JsonCompileOptions::default();
-        let _ = build_schema(schema, &options);
+        let _ = build_schema(schema, &options, false);
     }
 }
