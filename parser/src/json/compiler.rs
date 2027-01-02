@@ -91,13 +91,31 @@ impl Default for JsonCompileOptions {
 impl JsonCompileOptions {
     pub fn json_to_llg_with_overrides(
         &self,
-        builder: GrammarBuilder,
+        mut builder: GrammarBuilder,
         mut schema: Value,
     ) -> Result<GrammarResult> {
-        if let Some(x_guidance) = schema.get("x-guidance") {
-            let opts: Self = serde_json::from_value(x_guidance.clone())?;
-            // TODO: figure out why not removing this still causes problems in maskbench
-            schema.as_object_mut().unwrap().remove("x-guidance");
+        if let Some(mut x_guidance) = schema
+            .as_object_mut()
+            .and_then(|obj| obj.remove("x-guidance"))
+        {
+            let unique_keys = x_guidance
+                .as_object_mut()
+                .and_then(|obj| obj.remove("json_unique_keys"))
+                .map(serde_json::from_value::<bool>)
+                .transpose()?
+                .unwrap_or_default();
+            let opts: Self = serde_json::from_value(x_guidance)?;
+            if unique_keys {
+                let spec = &mut builder.regex.spec;
+                anyhow::ensure!(
+                    spec.skip_by_class.is_empty()
+                        && opts.whitespace_pattern.is_none()
+                        && opts.item_separator.trim() == ","
+                        && opts.key_separator.trim() == ":",
+                    "json_unique_keys requires a standalone JSON schema with standard separators"
+                );
+                spec.json_unique_keys = true;
+            }
             opts.json_to_llg(builder, schema)
         } else {
             self.json_to_llg(builder, schema)
@@ -125,10 +143,11 @@ impl JsonCompileOptions {
     }
 
     pub fn apply_to(&self, schema: &mut Value) {
-        schema.as_object_mut().unwrap().insert(
-            "x-guidance".to_string(),
-            serde_json::to_value(self).unwrap(),
-        );
+        let mut options = serde_json::to_value(self).unwrap();
+        if let Some(value) = schema["x-guidance"].get("json_unique_keys") {
+            options["json_unique_keys"] = value.clone();
+        }
+        schema["x-guidance"] = options;
     }
 }
 
@@ -482,6 +501,9 @@ impl Compiler {
             .map(|n| self.builder.regex.literal(n.to_string()))
             .collect::<Vec<_>>();
 
+        let check_keys =
+            self.builder.regex.spec.json_unique_keys && !obj.pattern_properties.is_empty();
+        let mut key_patterns = vec![];
         let mut pattern_options = vec![];
         for (pattern, schema) in obj.pattern_properties.iter() {
             let regex = self
@@ -514,6 +536,9 @@ impl Compiler {
                 self.builder.regex.and(vec![regex, not_taken])
             };
 
+            if check_keys {
+                key_patterns.push(regex);
+            }
             let name = self.builder.lexeme(regex);
             pattern_options.push(self.builder.join(&[name, colon, schema]));
         }
@@ -535,11 +560,18 @@ impl Compiler {
                     let valid_ast = self.json_general_unicode_string(0, None)?;
                     let valid = self.builder.regex.add_ast(valid_ast)?;
                     let valid_and_not_taken = self.builder.regex.and(vec![valid, not_taken]);
+                    if check_keys {
+                        key_patterns.push(valid_and_not_taken);
+                    }
                     self.builder.lexeme(valid_and_not_taken)
                 };
                 let item = self.builder.join(&[name, colon, property]);
                 pattern_options.push(item);
             }
+        }
+        if !key_patterns.is_empty() {
+            let keys = self.builder.regex.select(key_patterns);
+            super::keys::check_extensions(&self.builder.regex.spec.regex_builder, keys)?;
         }
 
         if !pattern_options.is_empty() && max_properties != Some(0) {
