@@ -94,17 +94,33 @@ impl JsonCompileOptions {
         builder: GrammarBuilder,
         mut schema: Value,
     ) -> Result<GrammarResult> {
-        if let Some(x_guidance) = schema.get("x-guidance") {
-            let opts: Self = serde_json::from_value(x_guidance.clone())?;
-            // TODO: figure out why not removing this still causes problems in maskbench
-            schema.as_object_mut().unwrap().remove("x-guidance");
-            opts.json_to_llg(builder, schema)
+        if let Some(mut x_guidance) = schema
+            .as_object_mut()
+            .and_then(|obj| obj.remove("x-guidance"))
+        {
+            let disallow_year_zero = x_guidance
+                .as_object_mut()
+                .and_then(|obj| obj.remove("json_disallow_year_zero"))
+                .map(serde_json::from_value::<bool>)
+                .transpose()?
+                .unwrap_or_default();
+            let opts: Self = serde_json::from_value(x_guidance)?;
+            opts.compile(builder, schema, disallow_year_zero)
         } else {
             self.json_to_llg(builder, schema)
         }
     }
 
     pub fn json_to_llg(&self, builder: GrammarBuilder, schema: Value) -> Result<GrammarResult> {
+        self.compile(builder, schema, false)
+    }
+
+    fn compile(
+        &self,
+        builder: GrammarBuilder,
+        schema: Value,
+        disallow_year_zero: bool,
+    ) -> Result<GrammarResult> {
         let compiler = Compiler::new(self.clone(), builder);
         #[cfg(feature = "jsonschema_validation")]
         {
@@ -112,7 +128,7 @@ impl JsonCompileOptions {
             validate_schema(&schema)?;
         }
 
-        compiler.execute(schema)
+        compiler.execute(schema, disallow_year_zero)
     }
 
     pub fn json_to_llg_no_validate(
@@ -121,14 +137,15 @@ impl JsonCompileOptions {
         schema: Value,
     ) -> Result<GrammarResult> {
         let compiler = Compiler::new(self.clone(), builder);
-        compiler.execute(schema)
+        compiler.execute(schema, false)
     }
 
     pub fn apply_to(&self, schema: &mut Value) {
-        schema.as_object_mut().unwrap().insert(
-            "x-guidance".to_string(),
-            serde_json::to_value(self).unwrap(),
-        );
+        let mut options = serde_json::to_value(self).unwrap();
+        if let Some(value) = schema["x-guidance"].get("json_disallow_year_zero") {
+            options["json_disallow_year_zero"] = value.clone();
+        }
+        schema["x-guidance"] = options;
     }
 }
 
@@ -149,7 +166,7 @@ impl Compiler {
         }
     }
 
-    pub fn execute(mut self, schema: Value) -> Result<GrammarResult> {
+    pub fn execute(mut self, schema: Value, disallow_year_zero: bool) -> Result<GrammarResult> {
         let skip = if let Some(pattern) = &self.options.whitespace_pattern {
             RegexAst::Regex(pattern.clone())
         } else if self.options.whitespace_flexible {
@@ -161,7 +178,7 @@ impl Compiler {
             .builder
             .add_grammar_with_skip(LLGuidanceOptions::default(), SkipSpec::once(skip))?;
 
-        let built = build_schema(schema, &self.options)?;
+        let built = build_schema(schema, &self.options, disallow_year_zero)?;
         self.pattern_cache = built.pattern_cache;
 
         for w in built.warnings {

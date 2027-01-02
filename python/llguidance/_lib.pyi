@@ -626,6 +626,8 @@ class JsonCompileOptions(TypedDict, total=False):
     json_allowed_escapes: Optional[str]
     # permit printable Unicode escapes in strings without regex constraints
     json_allow_general_unicode_escapes: Optional[bool]
+    # restrict date and date-time formats to years 0001 through 9999
+    json_disallow_year_zero: bool
 
 
 class LLParserLimits:
