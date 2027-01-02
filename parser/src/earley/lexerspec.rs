@@ -199,6 +199,12 @@ impl LexerSpec {
     }
 
     pub fn setup_lexeme_class_with_skip(&mut self, skip: SkipSpec) -> Result<LexemeClass> {
+        // The key tracker sees the entire byte stream, including grammars
+        // that would otherwise reuse the same skip class.
+        ensure!(
+            !self.json_unique_keys || self.skip_by_class.is_empty(),
+            "json_unique_keys requires a standalone JSON schema"
+        );
         let SkipSpec {
             regex: skip,
             repetition: skip_repetition,
@@ -468,6 +474,11 @@ impl LexerSpec {
         name: String,
         token_ranges: Vec<RangeInclusive<TokenId>>,
     ) -> Result<LexemeIdx> {
+        // Token ranges bypass byte-by-byte lexing and its rollback history.
+        ensure!(
+            !self.json_unique_keys,
+            "json_unique_keys does not support token ranges"
+        );
         self.add_lexeme_spec(LexemeSpec {
             name,
             token_ranges,

@@ -106,15 +106,13 @@ impl JsonCompileOptions {
                 .unwrap_or_default();
             let opts: Self = serde_json::from_value(x_guidance)?;
             if unique_keys {
-                let spec = &mut builder.regex.spec;
                 anyhow::ensure!(
-                    spec.skip_by_class.is_empty()
-                        && opts.whitespace_pattern.is_none()
+                    opts.whitespace_pattern.is_none()
                         && opts.item_separator.trim() == ","
                         && opts.key_separator.trim() == ":",
                     "json_unique_keys requires a standalone JSON schema with standard separators"
                 );
-                spec.json_unique_keys = true;
+                builder.regex.spec.json_unique_keys = true;
             }
             opts.json_to_llg(builder, schema)
         } else {
@@ -1308,6 +1306,26 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn unique_keys_require_standalone_json() {
+        let opts = JsonCompileOptions::default();
+        let json = json!({"type": "object", "x-guidance": {"json_unique_keys": true}});
+        let build = || {
+            let builder = GrammarBuilder::new(None, ParserLimits::default());
+            opts.json_to_llg_with_overrides(builder, json.clone())
+                .unwrap()
+                .builder
+        };
+        assert!(opts.json_to_llg(build(), json!({})).is_err());
+        assert!(build().token_ranges(vec![1..=2]).is_err());
+
+        let builder = GrammarBuilder::new(None, ParserLimits::default());
+        let first = opts.json_to_llg(builder, json!({})).unwrap();
+        assert!(opts
+            .json_to_llg_with_overrides(first.builder, json)
+            .is_err());
     }
 
     #[test]
