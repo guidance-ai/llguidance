@@ -20,6 +20,7 @@ struct TokenizerSlice {
     trie_with_children: TokTrie,
     mask_with_children: SimpleVob,
     mask_trimmed: SimpleVob,
+    has_quote: bool,
     // each of these is a subset of the current one
     children: Vec<TokenizerSlice>,
 }
@@ -31,6 +32,7 @@ impl TokenizerSlice {
         let mut children = vec![];
 
         let mut mask_with_children = trie.alloc_token_set();
+        let mut has_quote = regex.is_empty();
         if regex.is_empty() {
             mask_with_children.set_all(true);
         } else {
@@ -40,6 +42,7 @@ impl TokenizerSlice {
                 let b = trie.token(tok_idx);
                 if !b.is_empty() && rx.is_match_bytes(b) {
                     mask_with_children.allow_token(tok_idx);
+                    has_quote |= b.contains(&b'"');
                 }
             }
         }
@@ -75,12 +78,15 @@ impl TokenizerSlice {
             trie_with_children,
             mask_with_children,
             mask_trimmed,
+            has_quote,
             children,
         })
     }
 
     fn matches(&self, rec: &mut ParserRecognizer<'_>) -> bool {
-        if rec.is_cancelled() || self.regex.is_empty() {
+        // The lexer cannot know which decoded names have already been used.
+        if rec.is_cancelled() || self.regex.is_empty() || (self.has_quote && rec.checks_json_keys())
+        {
             return false;
         }
         // set to at least 500

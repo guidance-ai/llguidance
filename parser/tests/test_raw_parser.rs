@@ -437,3 +437,71 @@ fn test_multi_eos_validate_tokens() {
         "extra EOS must also be accepted by validate_tokens"
     );
 }
+
+#[test]
+fn unique_json_keys() {
+    let tok = llg_test_utils::get_tok_env();
+    let mut schema = json!({
+        "type": "object",
+        "minProperties": 2,
+        "patternProperties": {"^[0-9]+$": {"type": "integer"}},
+        "additionalProperties": false
+    });
+    let matcher =
+        |s| Matcher::new(PARSER_FACTORY_PHI.create_parser(TopLevelGrammar::from_json_schema(s)));
+    let duplicate = tok.tokenize(r#"{"0":1,"0":2}"#);
+    matcher(schema.clone()).consume_tokens(&duplicate).unwrap();
+
+    schema["x-guidance"] = json!({"json_unique_keys": true});
+    llguidance::JsonCompileOptions::default().apply_to(&mut schema);
+    let mut m = matcher(schema);
+    let n = m.validate_tokens(&duplicate).unwrap();
+    assert!(n < duplicate.len());
+    assert_eq!(m.clone().try_consume_tokens(&duplicate).unwrap(), n);
+    assert!(m.deep_clone().consume_tokens(&duplicate).is_err());
+    m.consume_tokens(&duplicate[..n]).unwrap();
+    assert!(!m.compute_mask().unwrap().is_allowed(duplicate[n]));
+    m.reset().unwrap();
+    m.consume_tokens(&tok.tokenize(r#"{"0":1,"01":2}"#))
+        .unwrap();
+    assert!(m.is_accepting().unwrap());
+}
+
+#[test]
+fn unique_json_keys_follow_object_scope_and_rollback() {
+    let grm = TopLevelGrammar::from_json_schema(json!({
+        "type": "object",
+        "x-guidance": {"json_unique_keys": true, "json_allow_general_unicode_escapes": true}
+    }));
+    let tok = llg_test_utils::get_tok_env();
+    let mut m = Matcher::new(PARSER_FACTORY_PHI.create_parser(grm));
+    let escaped = tok.tokenize(r#"{"a\"b":"x\",y","a\"b":0}"#);
+    assert!(m.validate_tokens(&escaped).unwrap() < escaped.len());
+    let distinct = tok.tokenize(r#"{"a\"b":"x\",y","a\"c":0}"#);
+    assert_eq!(m.validate_tokens(&distinct).unwrap(), distinct.len());
+    let prefix = tok.tokenize(r#"{"a":[{"a":1},{"a":"a"}],"#);
+    let item = tok.tokenize(r#""\u0062":1,"#);
+    let tail = tok.tokenize(r#""b":2}"#);
+    m.consume_tokens(&prefix).unwrap();
+    m.consume_tokens(&item).unwrap();
+    assert!(m.validate_tokens(&tail).unwrap() < tail.len());
+    m.rollback(item.len()).unwrap();
+    assert!(m
+        .clone()
+        .consume_tokens(&tok.tokenize(r#""\u0061":3}"#))
+        .is_err());
+    m.consume_tokens(&tail).unwrap();
+    assert!(m.is_accepting().unwrap());
+}
+
+#[test]
+fn unique_json_keys_reject_nonextendable_patterns() {
+    let grm = TopLevelGrammar::from_json_schema(json!({
+        "type": "object",
+        "patternProperties": {"^(a|b+)$": true},
+        "additionalProperties": false,
+        "x-guidance": {"json_unique_keys": true}
+    }));
+    let m = Matcher::new(PARSER_FACTORY_PHI.create_parser(grm));
+    assert!(m.get_error().unwrap().contains("extend"));
+}

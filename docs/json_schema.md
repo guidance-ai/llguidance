@@ -74,8 +74,8 @@ that direction.
 
 - order of object properties is fixed, see below
 - string `format` is enforced by default, with unrecognized or unimplemented formats returning errors
-- for properties specified with `additionalProperties` or `patternProperties`, the grammar does not enforce unique keys;
-  the ones listed in `properties` are enforced uniquely, in given order
+- keys listed in `properties` are unique and appear in the given order. Keys matched by
+  `additionalProperties` or `patternProperties` may repeat unless `json_unique_keys` is enabled.
 
 ## Whitespace handling
 
@@ -95,6 +95,11 @@ Following keys are available inside of it:
   `whitespace_flexible: true` is equivalent to
   `whitespace_pattern: r"[\x20\x0A\x0D\x09]+"`.
 - `coerce_one_of`, defaults to `false`; when set to `true`, the `"oneOf"` will be treated as `"anyOf"`
+- `json_unique_keys` defaults to `false`. Set it to `true` to reject repeated names in the same
+  object after decoding JSON escapes. This requires a standalone JSON schema, standard separators
+  and no custom `whitespace_pattern`. Dynamic keys must allow a longer name after a duplicate
+  prefix, so the compiler rejects e.g. `patternProperties` with only `^a$` and no additional
+  properties. Checking names adds work during mask computation.
 - `json_allowed_escapes`, optional string, defaults to `"nrbtf\\\"u"`; controls which escape
   sequences are allowed after `\` in JSON strings. Each character in the string enables the
   corresponding escape (for example, `n` enables `\n`, `u` enables `\uXXXX`). Set to

@@ -622,6 +622,8 @@ class JsonCompileOptions(TypedDict, total=False):
     coerce_one_of: Optional[bool]
     # ignore unimplemented keywords; defaults to false
     lenient: Optional[bool]
+    # reject duplicate names in each object of a standalone JSON document
+    json_unique_keys: bool
     # permitted JSON escape letters; defaults to all supported escapes
     json_allowed_escapes: Optional[str]
     # permit printable Unicode escapes in strings without regex constraints

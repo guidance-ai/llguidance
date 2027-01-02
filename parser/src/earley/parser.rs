@@ -14,6 +14,7 @@ use std::{
 
 use crate::{
     earley::{grammar::ParamValue, lexer::MatchingLexemesIdx, ParamCond},
+    json::keys::JsonKeys,
     HashMap, HashSet, Instant,
 };
 use anyhow::{bail, ensure, Result};
@@ -395,6 +396,7 @@ struct ParserState {
     // Cache for compute_bias - avoids recomputing identical masks when lexer state hasn't changed
     // (common in long lexemes, e.g. the interior of JSON strings)
     bias_cache: Option<BiasCache>,
+    json_keys: Option<Box<JsonKeys>>,
 
     shared_box: Box<SharedState>,
 }
@@ -663,6 +665,7 @@ impl ParserState {
         };
         let mut r = ParserState {
             cancellation: None,
+            json_keys: grammar.lexer_spec().json_unique_keys.then(Box::default),
             grammar,
             tok_env,
             special_token_marker_token: special_marker_token,
@@ -795,8 +798,9 @@ impl ParserState {
         }
         let t0 = Instant::now();
 
-        // Check cache - only valid when start is empty (common case)
-        if start.is_empty() {
+        // The lexer state alone doesn't identify the current key or earlier names.
+        let cacheable = start.is_empty() && self.json_keys.is_none();
+        if cacheable {
             let curr_state = self.lexer_state();
             let has_pending = self.has_pending_lexeme_bytes();
             if let Some(ref cache) = self.bias_cache {
@@ -852,7 +856,7 @@ impl ParserState {
         }
 
         // Only complete masks can enter the cache.
-        if start.is_empty() && !self.is_cancelled() {
+        if cacheable && !self.is_cancelled() {
             let curr_state = self.lexer_state();
             self.bias_cache = Some(BiasCache {
                 lexer_state: curr_state.lexer_state,
@@ -1051,6 +1055,13 @@ impl ParserState {
         }
     }
 
+    fn truncate_bytes(&mut self, len: usize) {
+        self.bytes.truncate(len);
+        if let Some(keys) = &mut self.json_keys {
+            keys.truncate(len);
+        }
+    }
+
     pub fn rollback(&mut self, n_bytes: usize) -> Result<()> {
         debug!("rollback: {} bytes", n_bytes);
         ensure!(self.parser_error.is_none(), "rollback: parser error");
@@ -1065,7 +1076,7 @@ impl ParserState {
         let new_len = self.byte_to_token_idx.len() - n_bytes;
 
         self.byte_to_token_idx.truncate(new_len);
-        self.bytes.truncate(new_len);
+        self.truncate_bytes(new_len);
         self.lexer_stack.truncate(new_len + 1);
 
         self.row_infos.truncate(self.num_rows());
@@ -1537,8 +1548,18 @@ impl ParserState {
     // Advance the parser or the lexer, depending on whether 'lex_result'
     // is a pre-lexeme or not.
     #[inline(always)]
-    fn advance_lexer_or_parser(&mut self, lex_result: LexerResult, curr: LexerState) -> bool {
-        match lex_result {
+    fn advance_lexer_or_parser(
+        &mut self,
+        lex_result: LexerResult,
+        curr: LexerState,
+        byte: Option<u8>,
+    ) -> bool {
+        if let (Some(keys), Some(b)) = (&mut self.json_keys, byte) {
+            if lex_result.is_error() || !keys.try_push(b) {
+                return false;
+            }
+        }
+        let ok = match lex_result {
             LexerResult::State(next_state, byte) => {
                 // lexer advanced, but no lexeme - fast path
                 self.lexer_stack.push(LexerState {
@@ -1551,7 +1572,13 @@ impl ParserState {
             LexerResult::Error => false,
             LexerResult::Lexeme(pre_lexeme) => self.advance_parser(pre_lexeme),
             LexerResult::SpecialToken(state) => self.special_pre_lexeme(state),
+        };
+        if !ok {
+            if let (Some(keys), Some(_)) = (&mut self.json_keys, byte) {
+                keys.pop_bytes(1);
+            }
         }
+        ok
     }
 
     fn check_lexer_bytes_invariant(&self) {
@@ -1584,6 +1611,9 @@ impl ParserState {
     }
 
     fn trie_finished_inner(&mut self) {
+        if let Some(keys) = &mut self.json_keys {
+            keys.truncate(self.bytes.len());
+        }
         // debug!("trie_finished: rows={} lexer={}", self.num_rows(), self.lexer_stack.len());
         assert!(!self.scratch.definitive);
         assert!(self.row_infos.len() <= self.num_rows());
@@ -1660,7 +1690,7 @@ impl ParserState {
         }
 
         assert!(self.backtrack_byte_count == 0);
-        if self.advance_lexer_or_parser(res, curr) {
+        if self.advance_lexer_or_parser(res, curr, byte) {
             if let Some(b) = byte {
                 self.bytes.push(b);
             }
@@ -1669,7 +1699,7 @@ impl ParserState {
                 assert!(self.lexer_spec().has_stop);
                 // reset cache in case we hit the same length again in future
                 self.last_force_bytes_len = usize::MAX;
-                self.bytes.truncate(self.bytes.len() - bt);
+                self.truncate_bytes(self.bytes.len() - bt);
             }
             (true, bt)
         } else {
@@ -1777,7 +1807,7 @@ impl ParserState {
         let curr = self.lexer_state();
         let lex_result = self.lexer_mut().try_lexeme_end(curr.lexer_state);
         let prev_len = self.lexer_stack.len();
-        let r = self.advance_lexer_or_parser(lex_result, curr);
+        let r = self.advance_lexer_or_parser(lex_result, curr, None);
         if self.lexer_stack.len() != prev_len {
             assert!(self.lexer_stack.len() == prev_len + 1);
             assert!(prev_len > 0);
@@ -2763,6 +2793,9 @@ impl<'a> ParserRecognizer<'a> {
     pub(crate) fn is_cancelled(&self) -> bool {
         self.state.is_cancelled()
     }
+    pub(crate) fn checks_json_keys(&self) -> bool {
+        self.state.json_keys.is_some()
+    }
     pub(crate) fn check_subsume(
         &mut self,
         state: StateID,
@@ -2816,6 +2849,9 @@ impl Recognizer for ParserRecognizer<'_> {
 
     #[inline(always)]
     fn pop_bytes(&mut self, num: usize) {
+        if let Some(keys) = &mut self.state.json_keys {
+            keys.pop_bytes(num);
+        }
         if ITEM_TRACE {
             self.state
                 .trace_byte_stack
@@ -2874,7 +2910,7 @@ impl Recognizer for ParserRecognizer<'_> {
             }
         }
 
-        let r = self.state.advance_lexer_or_parser(res, curr);
+        let r = self.state.advance_lexer_or_parser(res, curr, Some(byte));
         #[cfg(test)]
         crate::cancellation::checkpoint("trie");
 
