@@ -2093,3 +2093,16 @@ fn test_lark_hex_escape() {
     // a malformed \xZZ (non-hex digits) must be rejected at grammar-compile time.
     lark_err_test(r#"start: "\xZZ""#, "lexer error");
 }
+
+#[test]
+fn test_lark_common_escaped_string() {
+    // As in Lark, the string has to end on the line it starts on.
+    lark_str_test_many(
+        r#"
+            start: ESCAPED_STRING
+            %import common.ESCAPED_STRING
+        "#,
+        &[r#""""#, r#""abc""#, r#""a\"b""#, r#""a\nb""#, r#""a\\""#],
+        &["\"a\nb\"", "\"a\\\nb\"", r#""a"b""#],
+    );
+}
